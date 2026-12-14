@@ -58,6 +58,7 @@ jobs:
             - name: Test everything
               run: cargo test --workspace
 
+    # cleanstack:web:start
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
@@ -80,3 +81,4 @@ jobs:
 
             - name: Build assets
               run: npm run build
+    # cleanstack:web:end

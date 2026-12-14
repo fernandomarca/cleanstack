@@ -1,0 +1,1 @@
+- `src/routes/` — Route definitions (`api.rs`, `channels.rs`, `docs.rs`); each bounded context's `/api` routes live in `src/routes/api/<context>.rs`, registered inside the authenticated group.

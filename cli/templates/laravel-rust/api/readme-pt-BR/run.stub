@@ -1,0 +1,2 @@
+cargo run                   # o servidor web, na porta 8000
+cargo run -- queue:work     # em outro terminal: o worker da fila

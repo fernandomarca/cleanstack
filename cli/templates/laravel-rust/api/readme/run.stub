@@ -1,0 +1,2 @@
+cargo run                   # the web server, on port 8000
+cargo run -- queue:work     # in another terminal: the queue worker

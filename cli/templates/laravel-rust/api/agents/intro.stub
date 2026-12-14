@@ -1,0 +1,1 @@
+A Laravel for Rust API (JSON over `/api`, no frontend) whose business rules live in a Clean Architecture and DDD core under `core/`, organized by bounded context (listed in `docs/context-map.md`). Read `docs/adr/`, `docs/context-map.md` and `docs/glossary.md` before changing the core.

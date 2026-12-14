@@ -1,9 +1,11 @@
 use std::collections::BTreeSet;
 
 use app::http::openapi;
+use laravel::testing::prelude::*;
+// cleanstack:web:start
 use infrastructure::identity::UserModel;
 use laravel::model::create;
-use laravel::testing::prelude::*;
+// cleanstack:web:end
 
 const DOCUMENTED_METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
 
@@ -76,23 +78,18 @@ fn every_operation_has_a_unique_id() {
     }
 }
 
-#[laravel::test]
-async fn the_spec_describes_bearer_authentication(app: Application) {
-    let user = create!(UserModel::factory() { email: "docs@example.test" })
-        .await
-        .unwrap();
+#[test]
+fn the_spec_describes_bearer_authentication() {
+    let spec = serde_json::to_value(openapi::document()).unwrap();
 
-    app.get("/docs/openapi.json")
-        .acting_as(&user)
-        .await
-        .assert_ok()
-        .assert_json_path("components.securitySchemes.bearer.scheme", "bearer")
-        .assert_json_path(
-            "paths./api/users.post.responses.201.content.application/json.schema.$ref",
-            "#/components/schemas/UserOutput",
-        );
+    assert_eq!(spec["components"]["securitySchemes"]["bearer"]["scheme"], "bearer");
+    assert_eq!(
+        spec["paths"]["/api/users"]["post"]["responses"]["201"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/UserOutput"
+    );
 }
 
+// cleanstack:web:start api=docs_test
 #[laravel::test]
 async fn the_swagger_ui_is_served_to_signed_in_users(app: Application) {
     let user = create!(UserModel::factory() { email: "docs@example.test" })
@@ -119,3 +116,4 @@ async fn guests_cannot_read_the_docs(app: Application) {
     app.get("/docs/openapi.json").await.assert_redirect_to("/login");
     app.get("/docs/index.html").await.assert_redirect_to("/login");
 }
+// cleanstack:web:end

@@ -90,14 +90,24 @@ pub fn record(root: &Path) -> Result<(), String> {
     fs::write(&path, lines.join("\n") + "\n").map_err(|error| format!("{FILE}: {error}"))
 }
 
+/// Whether the project serves only an API (ADR 0006): `stack = "api"`. A project without `stack`
+/// is full stack.
+pub fn is_api(root: &Path) -> bool {
+    fs::read_to_string(root.join(FILE))
+        .ok()
+        .and_then(|contents| value(&contents, "stack"))
+        .is_some_and(|stack| stack.trim_matches('"') == "api")
+}
+
 /// The contents of a new project's `cleanstack.toml`.
-pub fn new_project() -> String {
+pub fn new_project(api: bool) -> String {
     format!(
-        "# Written by `cleanstack new` (ADR 0004): the CLI that created this project, and the layout of the code\n\
-         # it generates. `cleanstack upgrade` explains how to move to a newer layout.\n\
-         template = \"{}\"\nframework = \"{}\"\nlayout = {CURRENT}\n",
+        "# Written by `cleanstack new` (ADR 0004): the CLI that created this project, its stack (ADR 0006), and\n\
+         # the layout of the code it generates. `cleanstack upgrade` explains how to move to a newer layout.\n\
+         template = \"{}\"\nframework = \"{}\"\nstack = \"{}\"\nlayout = {CURRENT}\n",
         env!("CARGO_PKG_VERSION"),
-        FRAMEWORKS[0]
+        FRAMEWORKS[0],
+        if api { "api" } else { "full" }
     )
 }
 

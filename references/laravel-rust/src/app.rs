@@ -1,12 +1,16 @@
+use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::prelude::*;
-use laravel::{Application, inertia, model};
 use serde_json::json;
 
 use crate::http::errors::CoreError;
-use crate::http::middleware::{HandleInertiaRequests, correlation_id};
+use crate::http::middleware::correlation_id;
 use crate::routes;
+// cleanstack:web:start
+use crate::http::middleware::HandleInertiaRequests;
 use infrastructure::identity::UserModel;
+use laravel::{inertia, model};
+// cleanstack:web:end
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -39,9 +43,12 @@ pub fn configure() -> ApplicationBuilder {
                     .with_status(error.status())
             });
         })
+        // cleanstack:web:start
         .with_auth(|auth, _| {
             auth.session::<model::Users<UserModel>>();
         })
+        // cleanstack:web:end
+        // cleanstack:web:start api=routing
         .with_routing(|routing, _| {
             routing
                 .web(routes::web::routes)
@@ -49,11 +56,14 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
+        // cleanstack:web:end
         .with_middleware(|middleware, _| {
+            // cleanstack:web:start
             middleware.web(|web| {
                 web.append(correlation_id)
                     .append(inertia::middleware(HandleInertiaRequests));
             });
+            // cleanstack:web:end
             middleware.api(|api| {
                 api.append(correlation_id);
             });

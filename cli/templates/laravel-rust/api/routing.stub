@@ -1,0 +1,8 @@
+        .with_routing(|routing, config| {
+            routing.api(routes::api::routes).health("/up");
+
+            // The API's documentation, only on a developer's machine.
+            if config.app.env.is_local() {
+                routing.routes(routes::docs::routes);
+            }
+        })

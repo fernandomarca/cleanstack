@@ -1,0 +1,5 @@
+#[laravel::test]
+async fn the_docs_are_served_only_on_a_developer_s_machine(app: Application) {
+    app.get("/docs/openapi.json").await.assert_not_found();
+    app.get("/docs/index.html").await.assert_not_found();
+}

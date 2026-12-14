@@ -1,6 +1,6 @@
 # ADR 0006 — Oferecer projetos só de API com `cleanstack new --api`
 
-- **Status:** proposta
+- **Status:** aceita
 - **Data:** 2026-12-14
 - 🇺🇸 [English version](0006-api-only-projects.md)
 - Parte da [ADR 0001](0001-clean-architecture-core.pt-BR.md) e da [ADR 0004](0004-project-cli.pt-BR.md)
@@ -53,8 +53,8 @@ stack.
   outro código no lugar, o marcador de início nomeia um stub em `cli/templates/laravel-rust/api/`
   que substitui o bloco.
 - **O framework** é declarado com `default-features = false` e as features que o projeto usa.
-- **O `/docs`** só é servido quando `APP_ENV=local`, fora dos dois grupos. Em produção, o
-  `openapi.json` fica como artefato de build.
+- **O `/docs`** só é servido quando `APP_ENV=local`, fora dos dois grupos; produção não serve
+  documentação, e o `tests/openapi.rs` mantém o documento em dia com as rotas.
 - **Broadcast:** os canais também são autorizados em `POST /api/broadcasting/auth`, atrás do
   `ApiTokens`, nas duas stacks, para clientes mobile se inscreverem. A full stack mantém o
   `/broadcasting/auth` com sessão para o navegador.
@@ -66,8 +66,7 @@ stack.
   `cleanstack new --api` lista próximos passos sem `npm`.
 - **Testes:** os testes de ponta a ponta criam, geram e compilam um projeto uma vez por stack.
 
-Passar um projeto de uma stack para a outra fica fora do escopo: é uma mudança manual, descrita no
-README.
+Passar um projeto de uma stack para a outra fica fora do escopo: é uma mudança manual.
 
 ## Consequências
 

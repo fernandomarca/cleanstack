@@ -1,7 +1,9 @@
 //! Assembles the project template that `cleanstack new` writes (ADR 0004) from the reference in
 //! `../references/laravel-rust`: the files `templates/laravel-rust/template.manifest` lists,
 //! without the lines between `cleanstack:skip:start` and `cleanstack:skip:end`, plus
-//! `templates/laravel-rust/project/`. Fails the build when an example word survives.
+//! `templates/laravel-rust/project/`. Fails the build when an example word survives. Web code
+//! (ADR 0006) stays in the template, with the list of web-only files, for `cleanstack new` to keep
+//! or leave out; the API stubs in `templates/laravel-rust/api/` are indexed beside it.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -10,6 +12,10 @@ use std::path::{Path, PathBuf};
 
 const SKIP_START: &str = "cleanstack:skip:start";
 const SKIP_END: &str = "cleanstack:skip:end";
+const WEB_START: &str = "cleanstack:web:start";
+const WEB_END: &str = "cleanstack:web:end";
+/// The template entry listing the web-only files, one per line; `write` turns it into `WEB`.
+const WEB_INDEX: &str = ".cleanstack/web";
 /// Files checked for the forbidden words; lock files and documentation are not.
 const CODE_EXTENSIONS: [&str; 8] = ["rs", "ts", "tsx", "toml", "yml", "yaml", "html", "css"];
 
@@ -36,7 +42,7 @@ fn main() {
         unpack(&packed)
     };
 
-    write(&files);
+    write(&cli, &files);
 }
 
 /// The template from the repository's files, checked for leaking example code.
@@ -48,8 +54,9 @@ fn assemble(cli: &Path, repository: &Path) -> BTreeMap<String, Vec<u8>> {
 
     let mut files = BTreeMap::new();
     let mut problems = Vec::new();
+    let stubs = cli.join("templates/laravel-rust/api");
 
-    for include in &manifest.include {
+    for include in manifest.include.iter().chain(&manifest.web) {
         let path = repository.join(include);
         assert!(
             path.exists(),
@@ -65,7 +72,10 @@ fn assemble(cli: &Path, repository: &Path) -> BTreeMap<String, Vec<u8>> {
                 .replace('\\', "/");
             let contents = fs::read(&file).unwrap();
             let contents = match String::from_utf8(contents) {
-                Ok(text) => process(&relative, &text, &manifest.forbid, &mut problems).into_bytes(),
+                Ok(text) => {
+                    check_web_blocks(&relative, &text, &stubs);
+                    process(&relative, &text, &manifest.forbid, &mut problems).into_bytes()
+                }
                 Err(binary) => binary.into_bytes(),
             };
             files.insert(relative, contents);
@@ -79,8 +89,25 @@ fn assemble(cli: &Path, repository: &Path) -> BTreeMap<String, Vec<u8>> {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        files.insert(relative, fs::read(&file).unwrap());
+        let contents = fs::read(&file).unwrap();
+        if let Ok(text) = std::str::from_utf8(&contents) {
+            check_web_blocks(&relative, text, &stubs);
+        }
+        files.insert(relative, contents);
     }
+
+    let web: Vec<&str> = files
+        .keys()
+        .filter(|file| {
+            manifest
+                .web
+                .iter()
+                .any(|web| *file == web || file.starts_with(&format!("{web}/")))
+        })
+        .map(String::as_str)
+        .collect();
+    let web = web.join("\n").into_bytes();
+    files.insert(WEB_INDEX.to_owned(), web);
 
     assert!(
         problems.is_empty(),
@@ -124,13 +151,17 @@ fn unpack(mut packed: &[u8]) -> BTreeMap<String, Vec<u8>> {
     files
 }
 
-/// Writes the files into `OUT_DIR` and the index `new.rs` includes.
-fn write(files: &BTreeMap<String, Vec<u8>>) {
+/// Writes the files into `OUT_DIR` and the index `new.rs` includes: the files, the web-only ones
+/// among them, and the API stubs.
+fn write(cli: &Path, files: &BTreeMap<String, Vec<u8>>) {
     let out = PathBuf::from(env("OUT_DIR")).join("template");
     let _ = fs::remove_dir_all(&out);
 
     let mut index = String::from("pub static FILES: &[(&str, &[u8])] = &[\n");
     for (relative, contents) in files {
+        if relative == WEB_INDEX {
+            continue;
+        }
         let target = out.join(relative);
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::write(&target, contents).unwrap();
@@ -142,11 +173,35 @@ fn write(files: &BTreeMap<String, Vec<u8>>) {
         .unwrap();
     }
     index.push_str("];\n");
+
+    let web = files
+        .get(WEB_INDEX)
+        .map(|web| String::from_utf8_lossy(web).into_owned())
+        .unwrap_or_default();
+    index.push_str("pub static WEB: &[&str] = &[\n");
+    for file in web.lines() {
+        writeln!(index, "    {file:?},").unwrap();
+    }
+    index.push_str("];\n");
+
+    let stubs = cli.join("templates/laravel-rust/api");
+    println!("cargo::rerun-if-changed={}", stubs.display());
+    index.push_str("pub static API_STUBS: &[(&str, &str)] = &[\n");
+    for stub in walk(&stubs) {
+        let name = stub.strip_prefix(&stubs).unwrap().to_string_lossy().replace('\\', "/");
+        let name = name
+            .strip_suffix(".stub")
+            .unwrap_or_else(|| panic!("{name}: API stubs end in .stub"));
+        writeln!(index, "    ({name:?}, include_str!({:?})),", stub.display().to_string()).unwrap();
+    }
+    index.push_str("];\n");
+
     fs::write(PathBuf::from(env("OUT_DIR")).join("template.rs"), index).unwrap();
 }
 
 struct Manifest {
     include: Vec<String>,
+    web: Vec<String>,
     forbid: Vec<String>,
 }
 
@@ -154,6 +209,7 @@ impl Manifest {
     fn read(path: &Path) -> Self {
         let mut manifest = Self {
             include: Vec::new(),
+            web: Vec::new(),
             forbid: Vec::new(),
         };
         let mut section = "";
@@ -162,10 +218,11 @@ impl Manifest {
             match line {
                 "" => {}
                 _ if line.starts_with('#') => {}
-                "[include]" | "[forbid]" => section = line,
+                "[include]" | "[web]" | "[forbid]" => section = line,
                 _ if section == "[include]" => manifest.include.push(line.to_owned()),
+                _ if section == "[web]" => manifest.web.push(line.to_owned()),
                 _ if section == "[forbid]" => manifest.forbid.push(line.to_owned()),
-                _ => panic!("template.manifest: `{line}` is outside [include] and [forbid]"),
+                _ => panic!("template.manifest: `{line}` is outside [include], [web] and [forbid]"),
             }
         }
 
@@ -220,6 +277,49 @@ fn process(file: &str, text: &str, forbid: &[String], problems: &mut Vec<String>
     }
 
     kept
+}
+
+/// Fails the build on a web block that is never closed, nested or names a missing stub, so
+/// `cleanstack new` can trust them.
+fn check_web_blocks(file: &str, text: &str, stubs: &Path) {
+    let mut open = None;
+
+    for (number, line) in text.lines().enumerate() {
+        if let Some(rest) = marker(line, WEB_START) {
+            assert!(
+                open.is_none(),
+                "{file}:{}: `{WEB_START}` inside another web block",
+                number + 1
+            );
+            open = Some(number + 1);
+            if let Some(stub) = rest
+                .split_whitespace()
+                .next()
+                .and_then(|word| word.strip_prefix("api="))
+            {
+                assert!(
+                    stubs.join(format!("{stub}.stub")).is_file(),
+                    "{file}:{}: no stub `{stub}` in {}",
+                    number + 1,
+                    stubs.display()
+                );
+            }
+        } else if marker(line, WEB_END).is_some() {
+            assert!(open.is_some(), "{file}:{}: `{WEB_END}` without a start", number + 1);
+            open = None;
+        }
+    }
+
+    if let Some(start) = open {
+        panic!("{file}:{start}: `{WEB_START}` is never closed");
+    }
+}
+
+/// What follows `token` on a marker line; a quoted mention, as in `cleanstack:web:start`, is not
+/// a marker.
+fn marker<'a>(line: &'a str, token: &str) -> Option<&'a str> {
+    let (before, rest) = line.split_once(token)?;
+    (!before.ends_with('`')).then_some(rest)
 }
 
 fn walk(path: &Path) -> Vec<PathBuf> {

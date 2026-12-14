@@ -21,6 +21,7 @@ fn new_user(email: &str) -> [(&str, &str); 4] {
     ]
 }
 
+// cleanstack:web:start
 #[laravel::test]
 async fn registering_from_the_page_records_who_created_the_user(app: Application) {
     let admin = admin().await;
@@ -38,6 +39,7 @@ async fn registering_from_the_page_records_who_created_the_user(app: Application
         .unwrap();
     events.assert_dispatched_where::<UserCreated>(|event| event.user_id == user.id && event.created_by == admin.id);
 }
+// cleanstack:web:end
 
 #[laravel::test]
 async fn registering_through_the_api_records_who_created_the_user(app: Application) {
@@ -64,16 +66,16 @@ async fn invalid_input_does_not_dispatch_created(app: Application) {
     let admin = admin().await;
     let events = event::fake().only::<UserCreated>();
 
-    app.post("/users")
+    app.post("/api/users")
         .acting_as(&admin)
-        .from("/users/create")
         .form(new_user("invalid"))
         .await
-        .assert_redirect_back_with_errors(&["email"]);
+        .assert_unprocessable();
 
     events.assert_not_dispatched::<UserCreated>();
 }
 
+// cleanstack:web:start
 #[laravel::test]
 async fn removing_from_the_page_records_who_removed_the_user(app: Application) {
     let admin = admin().await;
@@ -88,6 +90,7 @@ async fn removing_from_the_page_records_who_removed_the_user(app: Application) {
     events.assert_dispatched_where::<UserRemoved>(|event| event.user_id == user.id && event.removed_by == admin.id);
     app.assert_database_missing("users", json!({ "id": user.id })).await;
 }
+// cleanstack:web:end
 
 #[laravel::test]
 async fn removing_through_the_api_records_who_removed_the_user(app: Application) {
@@ -113,10 +116,12 @@ async fn users_cannot_remove_themselves(app: Application) {
         .await
         .assert_forbidden();
 
+    // cleanstack:web:start
     app.delete(format!("/users/{}", admin.id))
         .acting_as(&admin)
         .await
         .assert_forbidden();
+    // cleanstack:web:end
 
     events.assert_not_dispatched::<UserRemoved>();
     app.assert_database_has("users", json!({ "id": admin.id })).await;

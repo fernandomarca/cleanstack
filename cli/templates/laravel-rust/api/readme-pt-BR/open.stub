@@ -1,0 +1,4 @@
+Gere um token para o admin do seed com `laravel user:token test@example.com` (ou `POST /api/tokens`)
+e envie-o como `Authorization: Bearer <token>`. Na sua máquina (`APP_ENV=local`), a documentação
+da API fica em <http://localhost:8000/docs>. Rode `laravel schedule:work` em outro terminal para
+reenviar mensagens do outbox que ficaram para trás.

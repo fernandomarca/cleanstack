@@ -1,8 +1,9 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::prelude::*;
 
-use crate::http::handlers::{api_docs, api_spec, sessions, users, welcome};
+use crate::http::handlers::{sessions, users, welcome};
 use crate::http::registry;
+use crate::routes::docs;
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -24,9 +25,7 @@ pub fn routes(route: &mut Router) {
 
         registry::web_routes(route);
 
-        route.get("/docs/openapi.json", api_spec::show);
-        route.redirect("/docs", "/docs/index.html");
-        route.get("/docs/{*path}", api_docs::show);
+        docs::routes(route);
     });
 
     route.fallback(async || laravel::abort(404));

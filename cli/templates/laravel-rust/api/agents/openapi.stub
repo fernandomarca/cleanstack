@@ -1,0 +1,1 @@
+- `src/http/openapi.rs` — The OpenAPI document (`utoipa`) for the `/api` routes, served at `/docs` only when `APP_ENV=local`: `document()` merges the edge's `ApiDoc` (version, tokens) with every unit's `Api` (via `http::registry`).

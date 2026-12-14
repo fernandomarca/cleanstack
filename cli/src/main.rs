@@ -38,6 +38,9 @@ enum Command {
         /// The project's name, such as `shop` or `shop-api`; also its directory. Asked for when
         /// left out in a terminal.
         name: Option<String>,
+        /// Only an API: no pages, session login or frontend toolchain (ADR 0006).
+        #[arg(long)]
+        api: bool,
     },
     /// Generate code in the current project.
     #[command(visible_alias = "g")]
@@ -181,7 +184,7 @@ enum Generate {
 
 fn main() -> ExitCode {
     let outcome = match Cli::parse().command {
-        Command::New { name } => new::project(name),
+        Command::New { name, api } => new::project(name, api),
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "cleanstack", &mut std::io::stdout());
             Ok(())
@@ -208,6 +211,17 @@ fn run(what: Option<Generate>, root: Option<PathBuf>, dry_run: bool) -> Result<(
     };
     if what.is_some() {
         layout::check(&root)?;
+    }
+    let wants_pages = matches!(
+        what,
+        Some(Generate::Scaffold { inertia: true, .. } | Generate::Resource { inertia: true, .. })
+    );
+    if wants_pages && layout::is_api(&root) {
+        return Err(
+            "this project serves only an API (`stack = \"api\"` in cleanstack.toml), so it has no pages: leave out \
+             `--inertia`"
+                .to_owned(),
+        );
     }
     let mut plan = Plan::new(root);
 

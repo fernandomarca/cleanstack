@@ -1,0 +1,1 @@
+- `src/http/handlers/` — Request handlers organized by resource. Under `src/http/handlers/api/`, any folder with a `routes.rs` (`pub fn routes`) and an `openapi.rs` (`pub struct Api`) is a unit that `cleanstack sync` wires into `src/http/registry.rs`: usually a resource (`api/<context>/<resource>/` with `handlers.rs`), or a whole context that wires its own resources.

@@ -1,6 +1,6 @@
 # ADR 0006 — Offer API-only projects with `cleanstack new --api`
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-14
 - 🇧🇷 [Versão em português](0006-api-only-projects.pt-BR.md)
 - Builds on [ADR 0001](0001-clean-architecture-core.md) and [ADR 0004](0004-project-cli.md)
@@ -53,8 +53,8 @@ stack.
   stack needs different code instead, the start marker names a stub in
   `cli/templates/laravel-rust/api/` that takes the block's place.
 - **The framework** is declared with `default-features = false` and the features the project uses.
-- **`/docs`** is served only when `APP_ENV=local`, outside both groups. Production keeps
-  `openapi.json` as a build artifact.
+- **`/docs`** is served only when `APP_ENV=local`, outside both groups; production serves no
+  documentation, and `tests/openapi.rs` keeps the document in step with the routes.
 - **Broadcasting:** channels are also authorized at `POST /api/broadcasting/auth` behind
   `ApiTokens`, in both stacks, so mobile clients can subscribe. The full stack keeps
   `/broadcasting/auth` with the session for the browser.
@@ -66,8 +66,7 @@ stack.
   without `npm`.
 - **Tests:** the end-to-end tests create, scaffold and compile a project once per stack.
 
-Moving a project from one stack to the other is out of scope: it is a manual change, described
-in the README.
+Moving a project from one stack to the other is out of scope: it is a manual change.
 
 ## Consequences
 

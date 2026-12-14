@@ -1,0 +1,1 @@
+Requisitos: Rust 1.99+, Docker (ou seus próprios PostgreSQL e Redis) e, opcionalmente,

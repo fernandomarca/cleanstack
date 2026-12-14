@@ -24,6 +24,7 @@ específico dele.
 ```shell
 cargo install --path cli                    # coloca o `cleanstack` no PATH
 cleanstack new loja                         # um projeto com a fundação e o contexto identity
+cleanstack new loja-api --api               # ou só uma API: sem páginas, login por sessão nem Node (ADR 0006)
 cd loja
 cleanstack g scaffold invoice -c billing number total:int due_on:date? --inertia
 ```

@@ -9,6 +9,7 @@
 # WebSockets are not one of these processes: point REVERB_* at a service that speaks the Pusher
 # protocol (`reverb:start` is a development server).
 
+# cleanstack:web:start
 FROM node:24-bookworm-slim AS assets
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -23,6 +24,7 @@ ARG VITE_REVERB_PORT="443"
 ARG VITE_REVERB_SCHEME="https"
 RUN npm run build
 
+# cleanstack:web:end
 FROM rust:1-bookworm AS binary
 WORKDIR /app
 COPY . .
@@ -38,8 +40,10 @@ RUN apt-get update \
     && useradd --system --home-dir /app app
 WORKDIR /app
 COPY --from=binary /usr/local/bin/app ./app
+# cleanstack:web:start
 COPY --from=assets /app/public public
 COPY resources/views resources/views
+# cleanstack:web:end
 RUN mkdir -p storage/app storage/logs && chown -R app:app storage
 USER app
 ENV APP_ENV=production \

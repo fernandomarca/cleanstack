@@ -1,16 +1,26 @@
 # laravel-rust-clean
 
+<!-- cleanstack:web:start api=agents/intro -->
 A full-stack Laravel for Rust boilerplate (Inertia + React + TypeScript + Tailwind) whose business rules live in a Clean Architecture and DDD core under `core/`, organized by bounded context (listed in `docs/context-map.md`). Read `docs/adr/`, `docs/context-map.md` and `docs/glossary.md` before changing the core.
+<!-- cleanstack:web:end -->
 
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
-- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`); each bounded context's `/api` routes live in `src/routes/api/<context>.rs`, registered inside the authenticated group.
+<!-- cleanstack:web:start api=agents/routes -->
+- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`, `docs.rs`); each bounded context's `/api` routes live in `src/routes/api/<context>.rs`, registered inside the authenticated group.
+<!-- cleanstack:web:end -->
+<!-- cleanstack:web:start api=agents/handlers -->
 - `src/http/handlers/` — Request handlers organized by resource. Under `src/http/handlers/api/`, any folder with a `routes.rs` (`pub fn routes`) and an `openapi.rs` (`pub struct Api`) is a unit that `cleanstack sync` wires into `src/http/registry.rs`: usually a resource (`api/<context>/<resource>/` with `handlers.rs`), or a whole context that wires its own resources. Under `src/http/handlers/web/`, any folder with a `routes.rs` is a page unit, registered by `registry::web_routes` inside the signed-in group of `src/routes/web.rs`.
+<!-- cleanstack:web:end -->
+<!-- cleanstack:web:start api=agents/middleware -->
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
+<!-- cleanstack:web:end -->
 - `src/use_cases/` — Composition root, one module per bounded context (`use_cases::<context>::<use_case>()`): wires each core use case to its framework adapters.
 - `src/http/errors.rs` — Translates `ApplicationError` into HTTP responses (`.or_http()`).
+<!-- cleanstack:web:start api=agents/openapi -->
 - `src/http/openapi.rs` — The OpenAPI document (`utoipa`) for the `/api` routes, served at `/docs` to signed-in users: `document()` merges the edge's `ApiDoc` (version, tokens) with every unit's `Api` (via `http::registry`).
+<!-- cleanstack:web:end -->
 - `src/config/` — Application configuration structs.
 - `src/console/` — Console commands.
 <!-- cleanstack:skip:start -->
@@ -20,7 +30,9 @@ A full-stack Laravel for Rust boilerplate (Inertia + React + TypeScript + Tailwi
 - `core/application/src/<context>/` — Use cases (`<Action>Command` → `<Action>Output`) and the context's ports; `ports.rs` holds shared ports (`UnitOfWork`, `Clock`, `IdGenerator`, `EventPublisher<E>`); `Actor`, `ApplicationError`, `Page<T>`; the `testing` feature exposes fakes and port contract checks. Never depends on the framework.
 - `core/infrastructure/src/<context>/` — Adapters implementing the ports with `laravel-rust`: `<Name>Model` models and factories, outbox publishers, integration events (`integration.rs`), framework events, jobs, listeners, outbox delivery, and consumers of other contexts' events (`consumers.rs`). `outbox/` stores, relays, retries and prunes events; `inbox/` keeps consumers idempotent; `shared/` holds the unit of work, clock and id generator.
 - `database/migrations/` — SQL migrations.
+<!-- cleanstack:web:start -->
 - `resources/js/pages/` — Inertia React page components.
+<!-- cleanstack:web:end -->
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
 ## Commands
@@ -29,16 +41,20 @@ A full-stack Laravel for Rust boilerplate (Inertia + React + TypeScript + Tailwi
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
 - Lint Rust: `cargo clippy --workspace --all-targets -- -D warnings`
 - Format Rust: `cargo fmt --all`
+<!-- cleanstack:web:start api=agents/scaffold -->
 - Scaffold with the `cleanstack` CLI: `cleanstack g scaffold <aggregate> [<field>:<type>...] -c <context> [--events outbox|none] [--flat] [--inertia]` (the whole CRUD: domain, five use cases, adapters, migration, `/api` unit, feature test, and with `--inertia` the pages; field types `string`, `text`, `int`, `bool`, `date`, `uuid`, `?` for optional), or its parts `cleanstack g aggregate` and `cleanstack g resource`; `cleanstack g context <context>`; `cleanstack g use-case <action> -c <context> [--query]`; `cleanstack g event <event> -c <context> [--version N]`; `cleanstack g consumer <context> --on <context>.<event>`. Add `--dry-run` to preview. Generators add rows to `docs/glossary*.md` and `docs/context-map*.md`; describe them. `cleanstack.toml` records the layout the CLI generates: when generators refuse an older one, run `cleanstack upgrade`. `cleanstack sync` rewrites what the CLI owns (`core/infrastructure/src/registry.rs`, `src/http/registry.rs`, each `consumers/mod.rs`) from the folders: never edit them by hand.
+<!-- cleanstack:web:end -->
 <!-- cleanstack:skip:start -->
 - Install `cleanstack` from the repository root with `cargo install --path cli`; create a project with `cleanstack new <name>`; its end-to-end tests (need PostgreSQL), from `cli/`: `cargo test -- --ignored`
 - Code added to shared files for the `sales` example must sit between skip marker comments (see `cli/templates/laravel-rust/template.manifest`), or the CLI build fails.
 <!-- cleanstack:skip:end -->
 - Deliver pending outbox messages: `laravel outbox:relay` (scheduled every minute); resend set-aside ones: `laravel outbox:retry [--id <uuid>]`; delete old delivered ones: `laravel outbox:prune [--days 7]` (scheduled daily)
 - Build the container image: `docker build .` (one image; the command picks the process)
+<!-- cleanstack:web:start -->
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+<!-- cleanstack:web:end -->
 
 ## Conventions
 
@@ -69,5 +85,7 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `auth-and-authorization` — Session/request authentication, auth pages, `#[policy]` structs, and permission checks.
 - `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
+<!-- cleanstack:web:start -->
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
+<!-- cleanstack:web:end -->
 - `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.

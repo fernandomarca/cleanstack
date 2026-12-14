@@ -33,8 +33,13 @@ fn files(root: &Path) -> Vec<PathBuf> {
 }
 
 fn new_project(name: &str) -> (TempDir, PathBuf) {
+    new_project_with(name, &[])
+}
+
+fn new_project_with(name: &str, flags: &[&str]) -> (TempDir, PathBuf) {
     let parent = tempfile::tempdir().unwrap();
-    let output = cleanstack(parent.path(), &["new", name]);
+    let args: Vec<&str> = ["new", name].into_iter().chain(flags.iter().copied()).collect();
+    let output = cleanstack(parent.path(), &args);
     assert!(output.status.success(), "{}", stderr(&output));
     let root = parent.path().join(name);
 
@@ -55,6 +60,9 @@ fn a_new_project_holds_the_foundation_and_identity_but_not_the_example() {
         "docs/adr/0003-integration-between-contexts.md",
         "Dockerfile",
         ".github/workflows/ci.yml",
+        "resources/js/app.tsx",
+        "src/routes/web.rs",
+        "package.json",
     ] {
         assert!(root.join(kept).is_file(), "{kept} is part of the foundation");
     }
@@ -76,6 +84,13 @@ fn a_new_project_holds_the_foundation_and_identity_but_not_the_example() {
         assert!(
             !text.contains("cleanstack:skip"),
             "{} keeps a skip marker",
+            file.display()
+        );
+        assert!(
+            !text
+                .lines()
+                .any(|line| line.contains("cleanstack:web:") && !line.contains("`cleanstack:web:")),
+            "{} keeps a web marker",
             file.display()
         );
     }
@@ -104,7 +119,67 @@ fn a_new_project_holds_the_foundation_and_identity_but_not_the_example() {
     }
     let manifest = read("cleanstack.toml");
     assert!(manifest.contains(&format!("template = \"{}\"\n", env!("CARGO_PKG_VERSION"))));
-    assert!(manifest.ends_with("framework = \"laravel-rust\"\nlayout = 2\n"));
+    assert!(manifest.ends_with("framework = \"laravel-rust\"\nstack = \"full\"\nlayout = 2\n"));
+    assert!(read("src/http/registry.rs").contains("pub fn web_routes("));
+    assert!(read("src/app.rs").contains(".web(routes::web::routes)"));
+    assert!(read("Cargo.toml").contains("\"inertia\""));
+}
+
+#[test]
+fn an_api_project_leaves_the_web_out() {
+    let (_parent, root) = new_project_with("shop-api", &["--api"]);
+    let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
+
+    for left_out in [
+        "package.json",
+        "package-lock.json",
+        "vite.config.ts",
+        "tsconfig.json",
+        "resources",
+        "public",
+        "src/routes/web.rs",
+        "src/http/handlers/users.rs",
+        "src/http/handlers/sessions.rs",
+        "src/http/middleware/handle_inertia_requests.rs",
+        "tests/users.rs",
+        ".agents/skills/inertia-frontend",
+    ] {
+        assert!(!root.join(left_out).exists(), "{left_out} is web-only");
+    }
+    for kept in [
+        "src/routes/docs.rs",
+        "src/http/handlers/api/identity/users/handlers.rs",
+        "tests/user_broadcasts.rs",
+    ] {
+        assert!(root.join(kept).is_file(), "{kept} serves the API");
+    }
+    for file in files(&root) {
+        let Ok(text) = fs::read_to_string(&file) else { continue };
+        assert!(
+            !text
+                .lines()
+                .any(|line| line.contains("cleanstack:web:") && !line.contains("`cleanstack:web:")),
+            "{} keeps a web marker",
+            file.display()
+        );
+    }
+
+    assert!(read("cleanstack.toml").contains("stack = \"api\"\n"));
+    let app = read("src/app.rs");
+    assert!(app.contains("routing.routes(routes::docs::routes);") && !app.contains("inertia"));
+    assert!(!read("Cargo.toml").contains("\"inertia\""));
+    assert!(!read("Dockerfile").contains("node:"));
+    assert!(!read(".github/workflows/ci.yml").contains("npm"));
+    assert!(!read(".env.example").contains("VITE_"));
+    assert!(read("README.md").contains("user:token") && !read("README.md").contains("npm"));
+    assert!(!read("AGENTS.md").contains("Inertia"));
+    assert!(read("tests/openapi.rs").contains("the_docs_are_served_only_on_a_developer_s_machine"));
+    assert!(!read("src/http/registry.rs").contains("web_routes"));
+
+    let refused = cleanstack(&root, &["g", "scaffold", "invoice", "-c", "billing", "--inertia"]);
+    assert!(!refused.status.success());
+    assert!(stderr(&refused).contains("serves only an API"), "{}", stderr(&refused));
+    assert!(!root.join("core/domain/src/billing").exists(), "nothing is written");
 }
 
 #[test]
@@ -134,9 +209,21 @@ fn names_must_be_valid_package_names() {
 #[test]
 #[ignore = "creates and compiles a whole project"]
 fn a_new_project_passes_its_checks_and_keeps_passing_as_it_grows() {
+    passes_its_checks_and_keeps_passing_as_it_grows(&[]);
+}
+
+/// The same for an API project (ADR 0006), whose generators make no pages.
+#[test]
+#[ignore = "creates and compiles a whole project"]
+fn a_new_api_project_passes_its_checks_and_keeps_passing_as_it_grows() {
+    passes_its_checks_and_keeps_passing_as_it_grows(&["--api"]);
+}
+
+fn passes_its_checks_and_keeps_passing_as_it_grows(flags: &[&str]) {
+    let api = flags.contains(&"--api");
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../references/laravel-rust");
     let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| workspace.join("target"), PathBuf::from);
-    let (_parent, root) = new_project("shop");
+    let (_parent, root) = new_project_with("shop", flags);
     if workspace.join(".env").is_file() {
         fs::copy(workspace.join(".env"), root.join(".env")).unwrap();
     }
@@ -210,7 +297,12 @@ fn a_new_project_passes_its_checks_and_keeps_passing_as_it_grows() {
         &["g", "consumer", "shipping", "--on", "billing.invoice_paid"],
         &["g", "consumer", "shipping", "--on", "identity.user_removed"],
     ] {
-        let output = cleanstack(&root, args);
+        let args: Vec<&str> = args
+            .iter()
+            .copied()
+            .filter(|arg| !(api && *arg == "--inertia"))
+            .collect();
+        let output = cleanstack(&root, &args);
         assert!(output.status.success(), "{args:?}: {}", stderr(&output));
     }
 

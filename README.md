@@ -23,6 +23,7 @@ it.
 ```shell
 cargo install --path cli                    # puts `cleanstack` on your PATH
 cleanstack new shop                         # a project with the foundation and the identity context
+cleanstack new shop-api --api               # or only an API: no pages, session login or Node (ADR 0006)
 cd shop
 cleanstack g scaffold invoice -c billing number total:int due_on:date? --inertia
 ```

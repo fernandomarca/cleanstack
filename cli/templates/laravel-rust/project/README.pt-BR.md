@@ -12,20 +12,28 @@ e [`docs/glossary.pt-BR.md`](docs/glossary.pt-BR.md) para o seu domínio, e o [`
 
 ## Primeiros passos
 
+<!-- cleanstack:web:start api=readme-pt-BR/requirements -->
 Requisitos: Rust 1.99+, Node.js 22+, Docker (ou seus próprios PostgreSQL e Redis) e, opcionalmente,
+<!-- cleanstack:web:end -->
 a [CLI do Laravel](https://laravel.com/rust/docs/installation) (sem ela, use `cargo run -- <comando>`).
 
 ```shell
 docker compose up -d        # PostgreSQL na 5432, Redis na 6379
 laravel key:generate        # cria o .env a partir do .env.example com um APP_KEY novo
+<!-- cleanstack:web:start -->
 npm install
+<!-- cleanstack:web:end -->
 laravel migrate
 laravel db:seed             # membros de exemplo, mais o admin test@example.com / password
+<!-- cleanstack:web:start api=readme-pt-BR/run -->
 laravel dev                 # servidor web, worker da fila e Vite
+<!-- cleanstack:web:end -->
 ```
 
+<!-- cleanstack:web:start api=readme-pt-BR/open -->
 Abra <http://localhost:8000/login> e entre com `test@example.com` / `password`. Rode
 `laravel schedule:work` em outro terminal para reenviar mensagens do outbox que ficaram para trás.
+<!-- cleanstack:web:end -->
 
 > A senha do seed e as credenciais do `compose.yaml` são só para desenvolvimento local.
 
@@ -33,7 +41,9 @@ Abra <http://localhost:8000/login> e entre com `test@example.com` / `password`. 
 
 ```shell
 cleanstack g scaffold invoice -c billing number total:int due_on:date?  # o CRUD inteiro, do domínio até /api/invoices
+<!-- cleanstack:web:start -->
 cleanstack g scaffold invoice -c billing number --inertia  # e também as páginas: listar, criar, editar, apagar
+<!-- cleanstack:web:end -->
 cleanstack g scaffold invoice -c billing --dry-run  # mostra as mudanças sem escrever
 cleanstack g aggregate invoice -c billing number    # só o núcleo; depois `cleanstack g resource invoice -c billing`
 cleanstack g context shipping                       # um bounded context em cada crate do núcleo
@@ -60,7 +70,9 @@ mão, rode `cleanstack sync` para refazer os dois registros da CLI (`core/infras
 cargo test -p domain -p application   # o núcleo: milissegundos, sem banco
 cargo test --workspace                # tudo (precisa do PostgreSQL)
 cargo clippy --workspace --all-targets -- -D warnings
+<!-- cleanstack:web:start -->
 npm run types:check && npm run check
+<!-- cleanstack:web:end -->
 ```
 
 ## Antes de ir para produção

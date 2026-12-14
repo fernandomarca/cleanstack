@@ -7,6 +7,11 @@
 #
 # Inside the copied files, lines between `cleanstack:skip:start` and `cleanstack:skip:end` comments stay out too,
 # and the words under [forbid] must not survive in copied code: the build fails if they do.
+#
+# [web] lists what only full-stack projects get (ADR 0006): `cleanstack new --api` leaves those files out, and a
+# path inside an [include] directory marks just that part of it. In every copied file, lines between
+# `cleanstack:web:start` and `cleanstack:web:end` comments are web code too; `cleanstack:web:start api=<stub>`
+# puts `cli/templates/laravel-rust/api/<stub>.stub` in their place in API projects.
 # `cli/templates/laravel-rust/project/` adds the files written for new projects (README, glossary, context map).
 
 [include]
@@ -24,14 +29,8 @@ Cargo.toml
 Dockerfile
 build.rs
 compose.yaml
-package.json
-package-lock.json
 rustfmt.toml
-tsconfig.json
-vite.config.ts
 
-public/favicon.ico
-resources
 storage/app/.gitignore
 storage/logs/.gitignore
 
@@ -81,7 +80,7 @@ src/console
 src/routes/mod.rs
 src/routes/api.rs
 src/routes/channels.rs
-src/routes/web.rs
+src/routes/docs.rs
 src/http/mod.rs
 src/http/actor.rs
 src/http/errors.rs
@@ -92,9 +91,6 @@ src/http/middleware
 src/http/handlers/mod.rs
 src/http/handlers/api_docs.rs
 src/http/handlers/api_spec.rs
-src/http/handlers/sessions.rs
-src/http/handlers/users.rs
-src/http/handlers/welcome.rs
 src/http/handlers/api/mod.rs
 src/http/handlers/api/identity
 src/http/handlers/api/tokens.rs
@@ -107,12 +103,26 @@ tests/contracts.rs
 tests/infrastructure_discovery.rs
 tests/openapi.rs
 tests/outbox.rs
-tests/sessions.rs
 tests/user_broadcasts.rs
 tests/user_events.rs
+tests/welcome_email.rs
+
+[web]
+.agents/skills/inertia-frontend
+package.json
+package-lock.json
+public/favicon.ico
+resources
+tsconfig.json
+vite.config.ts
+src/routes/web.rs
+src/http/middleware/handle_inertia_requests.rs
+src/http/handlers/sessions.rs
+src/http/handlers/users.rs
+src/http/handlers/welcome.rs
+tests/sessions.rs
 tests/users.rs
 tests/welcome.rs
-tests/welcome_email.rs
 
 [forbid]
 # The example context's vocabulary, matched as whole words in code files.

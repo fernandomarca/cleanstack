@@ -12,20 +12,28 @@ and [`docs/glossary.md`](docs/glossary.md) for your domain, and [`AGENTS.md`](AG
 
 ## Getting started
 
+<!-- cleanstack:web:start api=readme/requirements -->
 Requirements: Rust 1.99+, Node.js 22+, Docker (or your own PostgreSQL and Redis), and optionally the
+<!-- cleanstack:web:end -->
 [Laravel CLI](https://laravel.com/rust/docs/installation) (otherwise use `cargo run -- <command>`).
 
 ```shell
 docker compose up -d        # PostgreSQL on 5432, Redis on 6379
 laravel key:generate        # creates .env from .env.example with a fresh APP_KEY
+<!-- cleanstack:web:start -->
 npm install
+<!-- cleanstack:web:end -->
 laravel migrate
 laravel db:seed             # sample members, plus the admin test@example.com / password
+<!-- cleanstack:web:start api=readme/run -->
 laravel dev                 # web server, queue worker and Vite
+<!-- cleanstack:web:end -->
 ```
 
+<!-- cleanstack:web:start api=readme/open -->
 Open <http://localhost:8000/login> and sign in with `test@example.com` / `password`. Run
 `laravel schedule:work` in another terminal to relay outbox messages left behind.
+<!-- cleanstack:web:end -->
 
 > The seeded password and the credentials in `compose.yaml` are for local development only.
 
@@ -33,7 +41,9 @@ Open <http://localhost:8000/login> and sign in with `test@example.com` / `passwo
 
 ```shell
 cleanstack g scaffold invoice -c billing number total:int due_on:date?  # the whole CRUD, from the domain to /api/invoices
+<!-- cleanstack:web:start -->
 cleanstack g scaffold invoice -c billing number --inertia  # also its pages: list, create, edit, delete
+<!-- cleanstack:web:end -->
 cleanstack g scaffold invoice -c billing --dry-run  # preview without writing
 cleanstack g aggregate invoice -c billing number    # only the core; then `cleanstack g resource invoice -c billing`
 cleanstack g context shipping                       # a bounded context in every core crate
@@ -60,7 +70,9 @@ Generators never edit code you wrote; after adding, renaming or removing files b
 cargo test -p domain -p application   # the core: milliseconds, no database
 cargo test --workspace                # everything (needs PostgreSQL)
 cargo clippy --workspace --all-targets -- -D warnings
+<!-- cleanstack:web:start -->
 npm run types:check && npm run check
+<!-- cleanstack:web:end -->
 ```
 
 ## Before production

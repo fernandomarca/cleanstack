@@ -78,6 +78,7 @@ async fn updating_a_user_broadcasts_on_the_users_channel(app: Application) {
     });
 }
 
+// cleanstack:web:start
 #[laravel::test(app = with_reverb)]
 async fn signed_in_users_may_subscribe_to_the_users_channel(app: Application) {
     let admin = admin().await;
@@ -88,11 +89,40 @@ async fn signed_in_users_may_subscribe_to_the_users_channel(app: Application) {
         .await
         .assert_ok();
 }
+// cleanstack:web:end
 
+// cleanstack:web:start
 #[laravel::test(app = with_reverb)]
 async fn guests_may_not_subscribe_to_the_users_channel(app: Application) {
     app.post("/broadcasting/auth")
         .form([("socket_id", "1234.5678"), ("channel_name", "private-users")])
         .await
         .assert_forbidden();
+}
+// cleanstack:web:end
+
+#[laravel::test(app = with_reverb)]
+async fn api_clients_subscribe_to_the_users_channel_with_their_token(app: Application) {
+    create!(UserModel::factory() { email: "mobile@example.test", password: "test-password" })
+        .await
+        .unwrap();
+    let issued = app
+        .post("/api/tokens")
+        .json(json!({ "email": "mobile@example.test", "password": "test-password" }))
+        .await;
+    let token = issued.json()["token"].as_str().unwrap().to_owned();
+
+    app.post("/api/broadcasting/auth")
+        .token(&token)
+        .json(json!({ "socket_id": "1234.5678", "channel_name": "private-users" }))
+        .await
+        .assert_ok();
+}
+
+#[laravel::test(app = with_reverb)]
+async fn api_clients_without_a_token_may_not_subscribe(app: Application) {
+    app.post("/api/broadcasting/auth")
+        .json(json!({ "socket_id": "1234.5678", "channel_name": "private-users" }))
+        .await
+        .assert_unauthorized();
 }

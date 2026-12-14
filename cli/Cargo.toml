@@ -1,0 +1,27 @@
+[package]
+name = "cleanstack"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+description = "Clean Architecture & DDD for Laravel Rust: creates projects and grows them with bounded contexts, aggregates, events and pages."
+license = "MIT"
+keywords = ["clean-architecture", "ddd", "scaffolding", "generator", "cli"]
+categories = ["command-line-utilities", "development-tools", "web-programming"]
+# A published crate has no repository around it: it builds the template from `template.bundle`,
+# written by `CLEANSTACK_BUNDLE=$PWD/cli/template.bundle cargo build -p cleanstack` before packaging.
+include = ["/src", "/templates", "/build.rs", "/template.bundle"]
+
+[[bin]]
+name = "cleanstack"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+clap_complete = "4"
+cliclack = "0.5.8"
+heck = "0.5"
+jiff = "1"
+
+[dev-dependencies]
+tempfile = "3"

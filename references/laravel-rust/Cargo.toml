@@ -1,0 +1,56 @@
+[package]
+name = "laravel-rust-clean"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+# Keep `app` as the library name when renaming the package.
+[lib]
+name = "app"
+
+[workspace]
+members = [".", "core/domain", "core/application", "core/infrastructure"]
+
+# One version of each shared dependency for every crate in the workspace...
+[workspace.dependencies]
+application = { path = "core/application" }
+domain = { path = "core/domain" }
+infrastructure = { path = "core/infrastructure" }
+laravel-rust = { version = "0.3", features = ["database-postgres", "redis", "reverb"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tracing = "0.1"
+jiff = { version = "1", features = ["serde"] }
+utoipa = { version = "6.0.0", features = ["uuid"] }
+uuid = { version = "1", features = ["serde"] }
+proptest = "1"
+
+[dependencies]
+application.workspace = true
+domain.workspace = true
+infrastructure.workspace = true
+hex = "0.4.3"
+http = "1"
+laravel-rust.workspace = true
+mimalloc = "0.1"
+serde.workspace = true
+serde_json = "1"
+sha2 = "0.11.3"
+thiserror.workspace = true
+tokio = { version = "1", features = ["fs", "io-util", "macros"] }
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-swagger-ui = { version = "10.0.2", features = ["vendored"] }
+uuid.workspace = true
+
+# Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[dev-dependencies]
+application = { workspace = true, features = ["testing"] }
+tracing-subscriber = { version = "0.3.23", features = ["fmt"] }

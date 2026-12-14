@@ -1,0 +1,54 @@
+use super::ports::{{Aggregate}}Queries;
+use super::{{Aggregate}}Output;
+use crate::{Actor, ApplicationError, Page};
+
+pub struct List{{Aggregates}}Query {
+    pub page: u64,
+    pub per_page: u64,
+}
+
+pub struct List{{Aggregates}}<Q> {
+    {{aggregates}}: Q,
+}
+
+impl<Q: {{Aggregate}}Queries> List{{Aggregates}}<Q> {
+    pub fn new({{aggregates}}: Q) -> Self {
+        Self { {{aggregates}} }
+    }
+
+    /// Every signed-in actor may list {{aggregates}}; restrict it here when your rules say so.
+    #[tracing::instrument(name = "{{context}}.list_{{aggregates}}", skip_all, fields(actor = %actor.id), err(Display))]
+    pub async fn execute(&self, actor: &Actor, query: List{{Aggregates}}Query) -> Result<Page<{{Aggregate}}Output>, ApplicationError> {
+        let (page, per_page) = Page::<{{Aggregate}}Output>::bounds(query.page, query.per_page);
+
+        self.{{aggregates}}.list(page, per_page).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::{{context}}::{ {{Aggregate}}, {{Aggregate}}Details, {{Aggregate}}Id{{vo_imports}} };
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::{{context}}::ports::{{Aggregate}}Repository;
+    use crate::{{context}}::{{aggregate}}_fakes::InMemory{{Aggregate}}s;
+    use crate::testing::member;
+
+    #[tokio::test]
+    async fn it_pages_{{aggregates}}_newest_first() {
+        let {{aggregates}} = InMemory{{Aggregate}}s::default();
+        for id in 1..=3 {
+            let {{aggregate}} = {{Aggregate}}::create({{Aggregate}}Id::new(Uuid::from_u128(id)), {{sample_details}});
+            {{aggregates}}.add(&{{aggregate}}).await.unwrap();
+        }
+
+        let page = List{{Aggregates}}::new({{aggregates}})
+            .execute(&member(), List{{Aggregates}}Query { page: 1, per_page: 2 })
+            .await
+            .unwrap();
+
+        assert_eq!(page.total, 3);
+        assert_eq!(page.items.iter().map(|item| item.id).collect::<Vec<_>>(), [Uuid::from_u128(3), Uuid::from_u128(2)]);
+    }
+}

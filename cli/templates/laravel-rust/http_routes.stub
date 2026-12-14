@@ -1,0 +1,12 @@
+use laravel::prelude::*;
+
+use super::handlers;
+
+/// Registered by `http::registry` inside the authenticated `/api` group.
+pub fn routes(route: &mut Router) {
+    route.get("/{{url}}", handlers::index);
+    route.post("/{{url}}", handlers::store);
+    route.get("/{{url}}/{{{aggregate}}}", handlers::show);
+    route.put("/{{url}}/{{{aggregate}}}", handlers::update);
+    route.delete("/{{url}}/{{{aggregate}}}", handlers::destroy);
+}

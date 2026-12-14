@@ -1,0 +1,17 @@
+use infrastructure::{{context}}::consumers::{{file}}::{{Job}};
+use laravel::testing::prelude::*;
+use uuid::Uuid;
+
+#[laravel::test]
+async fn {{context}}_reacts_once_to_each_{{event}}_message(app: Application) {
+    let reaction = || {{Job}} {
+        message_id: Uuid::from_u128(1),
+    };
+
+    app.job(reaction()).await.assert_succeeded();
+    app.job(reaction()).await.assert_succeeded();
+
+    app.assert_database_has("inbox_messages", json!({ "consumer": "{{context}}.{{job}}" }))
+        .await;
+    app.assert_database_count("inbox_messages", 1).await;
+}

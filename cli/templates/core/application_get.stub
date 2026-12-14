@@ -1,0 +1,56 @@
+use domain::{{context}}::{{Aggregate}}Id;
+use uuid::Uuid;
+
+use super::ports::{{Aggregate}}Repository;
+use super::{{Aggregate}}Output;
+use crate::{Actor, ApplicationError};
+
+pub struct Get{{Aggregate}}Query {
+    pub id: Uuid,
+}
+
+pub struct Get{{Aggregate}}<R> {
+    {{aggregates}}: R,
+}
+
+impl<R: {{Aggregate}}Repository> Get{{Aggregate}}<R> {
+    pub fn new({{aggregates}}: R) -> Self {
+        Self { {{aggregates}} }
+    }
+
+    /// Every signed-in actor may read a {{aggregate}}; restrict it here when your rules say so.
+    #[tracing::instrument(name = "{{context}}.get_{{aggregate}}", skip_all, fields(actor = %actor.id, {{aggregate}} = %query.id), err(Display))]
+    pub async fn execute(&self, actor: &Actor, query: Get{{Aggregate}}Query) -> Result<{{Aggregate}}Output, ApplicationError> {
+        let {{aggregate}} = self
+            .{{aggregates}}
+            .find({{Aggregate}}Id::new(query.id))
+            .await?
+            .ok_or(ApplicationError::NotFound)?;
+
+        Ok({{Aggregate}}Output::new(&{{aggregate}}, {{aggregate}}.version()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::{{context}}::{ {{Aggregate}}, {{Aggregate}}Details{{vo_imports}} };
+
+    use super::*;
+    use crate::{{context}}::ports::{{Aggregate}}Repository;
+    use crate::{{context}}::{{aggregate}}_fakes::InMemory{{Aggregate}}s;
+    use crate::testing::member;
+
+    #[tokio::test]
+    async fn it_shows_a_stored_{{aggregate}}_and_reports_a_missing_one() {
+        let {{aggregates}} = InMemory{{Aggregate}}s::default();
+        let id = Uuid::from_u128(1);
+        {{aggregates}}.add(&{{Aggregate}}::create({{Aggregate}}Id::new(id), {{sample_details}})).await.unwrap();
+        let get = Get{{Aggregate}}::new({{aggregates}});
+
+        let output = get.execute(&member(), Get{{Aggregate}}Query { id }).await.unwrap();
+        assert_eq!((output.id, output.version), (id, 1));
+
+        let missing = get.execute(&member(), Get{{Aggregate}}Query { id: Uuid::from_u128(2) }).await;
+        assert!(matches!(missing, Err(ApplicationError::NotFound)));
+    }
+}

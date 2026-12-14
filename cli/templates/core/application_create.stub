@@ -1,0 +1,99 @@
+use domain::{{context}}::{ {{Aggregate}}, {{Aggregate}}Details, {{Aggregate}}Event, {{Aggregate}}Id{{vo_imports}} };
+use serde::Serialize;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::ports::{{Aggregate}}Repository;
+use crate::ports::{EventPublisher, IdGenerator, UnitOfWork};
+use crate::{Actor, ApplicationError};
+
+pub struct Create{{Aggregate}}Command {
+{{command_fields}}}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct {{Aggregate}}Output {
+    pub id: Uuid,
+{{output_fields}}
+    pub version: u64,
+}
+
+impl {{Aggregate}}Output {
+    /// The output of `{{aggregate}}` as stored at `version`.
+    pub fn new({{aggregate}}: &{{Aggregate}}, version: u64) -> Self {
+        Self {
+            id: {{aggregate}}.id().value(),
+            {{output_from_aggregate}},
+            version,
+        }
+    }
+}
+
+pub struct Create{{Aggregate}}<R, I, P, U> {
+    {{aggregates}}: R,
+    ids: I,
+    events: P,
+    transaction: U,
+}
+
+impl<R, I, P, U> Create{{Aggregate}}<R, I, P, U>
+where
+    R: {{Aggregate}}Repository,
+    I: IdGenerator,
+    P: EventPublisher<{{Aggregate}}Event>,
+    U: UnitOfWork,
+{
+    pub fn new({{aggregates}}: R, ids: I, events: P, transaction: U) -> Self {
+        Self { {{aggregates}}, ids, events, transaction }
+    }
+
+    #[tracing::instrument(name = "{{context}}.create_{{aggregate}}", skip_all, fields(actor = %actor.id), err(Display))]
+    pub async fn execute(&self, actor: &Actor, command: Create{{Aggregate}}Command) -> Result<{{Aggregate}}Output, ApplicationError> {
+        let details = {{details_from_command}};
+        let mut {{aggregate}} = {{Aggregate}}::create({{Aggregate}}Id::new(self.ids.next()), details);
+
+        self.transaction
+            .run(Box::pin(async move {
+                let version = self.{{aggregates}}.add(&{{aggregate}}).await?;
+                self.events.publish({{aggregate}}.pull_events()).await?;
+
+                Ok({{Aggregate}}Output::new(&{{aggregate}}, version))
+            }))
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{{context}}::{{aggregate}}_fakes::InMemory{{Aggregate}}s;
+    use crate::testing::{InlineTransaction, RecordedEvents, SequentialIds, member};
+
+    #[tokio::test]
+    async fn it_stores_the_{{aggregate}}_and_publishes_its_creation() {
+        let {{aggregates}} = InMemory{{Aggregate}}s::default();
+        let events = RecordedEvents::default();
+        let create = Create{{Aggregate}}::new({{aggregates}}.clone(), SequentialIds::default(), events.clone(), InlineTransaction::default());
+
+        let output = create.execute(&member(), Create{{Aggregate}}Command { {{sample_command}} }).await.unwrap();
+
+        assert_eq!(output.version, 1);
+        assert!({{aggregates}}.find({{Aggregate}}Id::new(output.id)).await.unwrap().is_some());
+        assert_eq!(events.all(), [{{Aggregate}}Event::Created { id: {{Aggregate}}Id::new(output.id) }]);
+    }
+{{#strings}}
+
+    #[tokio::test]
+    async fn invalid_input_breaks_a_domain_rule() {
+        let create = Create{{Aggregate}}::new(
+            InMemory{{Aggregate}}s::default(),
+            SequentialIds::default(),
+            RecordedEvents::default(),
+            InlineTransaction::default(),
+        );
+
+        let result = create.execute(&member(), Create{{Aggregate}}Command { {{invalid_command}} }).await;
+
+        assert_eq!(result.unwrap_err().code(), "{{context}}.invalid_{{aggregate}}_{{first_string}}");
+    }
+{{/strings}}
+}

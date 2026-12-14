@@ -1,0 +1,97 @@
+use infrastructure::identity::UserModel;
+use laravel::model::create;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use uuid::Uuid;
+
+async fn member() -> UserModel {
+    create!(UserModel::factory() { email: "member@example.test" }).await.unwrap()
+}
+
+async fn created(app: &Application, user: &UserModel) -> String {
+    let response: TestResponse = app
+        .post("/api/{{url}}")
+        .acting_as(user)
+        .json(json!({ {{sample_json}} }))
+        .await;
+    response.assert_created();
+
+    response.json()["id"].as_str().unwrap().to_owned()
+}
+
+#[laravel::test]
+async fn {{aggregates}}_go_through_create_list_show_update_and_delete(app: Application) {
+    let user = member().await;
+
+    let id = created(&app, &user).await;
+
+    app.get("/api/{{url}}")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_json_path("total", 1)
+        .assert_json_path("data.0.id", id.as_str());
+    app.get(format!("/api/{{url}}/{id}"))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_json_path("version", 1);
+    app.put(format!("/api/{{url}}/{id}"))
+        .acting_as(&user)
+        .json(json!({ {{changed_json}}, "expected_version": 1 }))
+        .await
+        .assert_ok()
+        .assert_json_path("{{first_field}}", {{first_changed_json}})
+        .assert_json_path("version", 2);
+    app.delete(format!("/api/{{url}}/{id}?expected_version=2"))
+        .acting_as(&user)
+        .await
+        .assert_no_content();
+    app.get(format!("/api/{{url}}/{id}")).acting_as(&user).await.assert_not_found();
+}
+
+#[laravel::test]
+async fn a_stale_version_is_refused_with_a_conflict(app: Application) {
+    let user = member().await;
+    let id = created(&app, &user).await;
+
+    app.put(format!("/api/{{url}}/{id}"))
+        .acting_as(&user)
+        .json(json!({ {{changed_json}}, "expected_version": 7 }))
+        .await
+        .assert_status(409)
+        .assert_json_path("code", "conflict.stale_version");
+    app.delete(format!("/api/{{url}}/{id}?expected_version=7"))
+        .acting_as(&user)
+        .await
+        .assert_status(409);
+}
+
+#[laravel::test]
+async fn an_unknown_{{aggregate}}_is_not_found(app: Application) {
+    let user = member().await;
+
+    app.get(format!("/api/{{url}}/{}", Uuid::from_u128(1)))
+        .acting_as(&user)
+        .await
+        .assert_not_found()
+        .assert_json_path("code", "not_found");
+}
+{{#required}}
+
+#[laravel::test]
+async fn missing_fields_are_refused(app: Application) {
+    let user = member().await;
+
+    app.post("/api/{{url}}")
+        .acting_as(&user)
+        .json(json!({}))
+        .await
+        .assert_invalid(&[{{required_fields}}]);
+}
+{{/required}}
+
+#[laravel::test]
+async fn guests_are_refused(app: Application) {
+    app.get("/api/{{url}}").await.assert_unauthorized();
+}

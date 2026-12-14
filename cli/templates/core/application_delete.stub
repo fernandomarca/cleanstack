@@ -1,0 +1,82 @@
+use domain::{{context}}::{ {{Aggregate}}Event, {{Aggregate}}Id };
+use serde::Serialize;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::ports::{{Aggregate}}Repository;
+use crate::ports::{EventPublisher, UnitOfWork};
+use crate::{Actor, ApplicationError};
+
+pub struct Delete{{Aggregate}}Command {
+    pub id: Uuid,
+    /// The version the client last saw; `None` skips the check.
+    pub expected_version: Option<u64>,
+}
+
+/// The {{aggregate}} that was deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Delete{{Aggregate}}Output {
+    pub id: Uuid,
+}
+
+pub struct Delete{{Aggregate}}<R, P, U> {
+    {{aggregates}}: R,
+    events: P,
+    transaction: U,
+}
+
+impl<R: {{Aggregate}}Repository, P: EventPublisher<{{Aggregate}}Event>, U: UnitOfWork> Delete{{Aggregate}}<R, P, U> {
+    pub fn new({{aggregates}}: R, events: P, transaction: U) -> Self {
+        Self { {{aggregates}}, events, transaction }
+    }
+
+    /// Every signed-in actor may delete a {{aggregate}}; restrict it here when your rules say so.
+    #[tracing::instrument(name = "{{context}}.delete_{{aggregate}}", skip_all, fields(actor = %actor.id, {{aggregate}} = %command.id), err(Display))]
+    pub async fn execute(&self, actor: &Actor, command: Delete{{Aggregate}}Command) -> Result<Delete{{Aggregate}}Output, ApplicationError> {
+        self.transaction
+            .run(Box::pin(async move {
+                let mut {{aggregate}} = self
+                    .{{aggregates}}
+                    .find({{Aggregate}}Id::new(command.id))
+                    .await?
+                    .ok_or(ApplicationError::NotFound)?;
+                if command.expected_version.is_some_and(|expected| expected != {{aggregate}}.version()) {
+                    return Err(ApplicationError::Conflict);
+                }
+
+                {{aggregate}}.remove();
+                self.{{aggregates}}.remove(&{{aggregate}}).await?;
+                self.events.publish({{aggregate}}.pull_events()).await?;
+
+                Ok(Delete{{Aggregate}}Output { id: command.id })
+            }))
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::{{context}}::{ {{Aggregate}}, {{Aggregate}}Details{{vo_imports}} };
+
+    use super::*;
+    use crate::{{context}}::{{aggregate}}_fakes::InMemory{{Aggregate}}s;
+    use crate::testing::{InlineTransaction, RecordedEvents, member};
+
+    #[tokio::test]
+    async fn it_deletes_the_{{aggregate}}_and_publishes_its_removal() {
+        let {{aggregates}} = InMemory{{Aggregate}}s::default();
+        let id = Uuid::from_u128(1);
+        {{aggregates}}.add(&{{Aggregate}}::create({{Aggregate}}Id::new(id), {{sample_details}})).await.unwrap();
+        let events = RecordedEvents::default();
+        let delete = Delete{{Aggregate}}::new({{aggregates}}.clone(), events.clone(), InlineTransaction::default());
+
+        assert!(matches!(
+            delete.execute(&member(), Delete{{Aggregate}}Command { id, expected_version: Some(9) }).await,
+            Err(ApplicationError::Conflict)
+        ));
+        delete.execute(&member(), Delete{{Aggregate}}Command { id, expected_version: Some(1) }).await.unwrap();
+
+        assert!({{aggregates}}.find({{Aggregate}}Id::new(id)).await.unwrap().is_none());
+        assert_eq!(events.all(), [{{Aggregate}}Event::Removed { id: {{Aggregate}}Id::new(id) }]);
+    }
+}

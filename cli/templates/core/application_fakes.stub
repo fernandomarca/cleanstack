@@ -1,0 +1,77 @@
+//! An in-memory store of {{aggregates}} for the use cases' tests. It refuses stale writes like the
+//! real one must; `tests/{{aggregates}}.rs` checks the Laravel adapter end to end.
+
+use std::sync::{Arc, Mutex};
+
+use domain::{{context}}::{ {{Aggregate}}, {{Aggregate}}Details, {{Aggregate}}Id };
+use uuid::Uuid;
+
+use super::ports::{ {{Aggregate}}Queries, {{Aggregate}}Repository };
+use super::{{Aggregate}}Output;
+use crate::ports::Result;
+use crate::{ApplicationError, Page};
+
+/// `(id, details, version)` in insertion order.
+#[derive(Clone, Default)]
+pub struct InMemory{{Aggregate}}s(Arc<Mutex<Vec<(Uuid, {{Aggregate}}Details, u64)>>>);
+
+impl {{Aggregate}}Repository for InMemory{{Aggregate}}s {
+    async fn find(&self, id: {{Aggregate}}Id) -> Result<Option<{{Aggregate}}>> {
+        let rows = self.0.lock().unwrap();
+
+        Ok(rows
+            .iter()
+            .find(|(stored, _, _)| *stored == id.value())
+            .map(|(_, details, version)| {{Aggregate}}::restore(id, details.clone(), *version)))
+    }
+
+    async fn add(&self, {{aggregate}}: &{{Aggregate}}) -> Result<u64> {
+        self.0.lock().unwrap().push(({{aggregate}}.id().value(), {{aggregate}}.details().clone(), 1));
+        Ok(1)
+    }
+
+    async fn save(&self, {{aggregate}}: &{{Aggregate}}) -> Result<u64> {
+        let mut rows = self.0.lock().unwrap();
+        let row = rows
+            .iter_mut()
+            .find(|(stored, _, _)| *stored == {{aggregate}}.id().value())
+            .ok_or(ApplicationError::NotFound)?;
+        if row.2 != {{aggregate}}.version() {
+            return Err(ApplicationError::Conflict);
+        }
+
+        *row = ({{aggregate}}.id().value(), {{aggregate}}.details().clone(), row.2 + 1);
+        Ok(row.2)
+    }
+
+    async fn remove(&self, {{aggregate}}: &{{Aggregate}}) -> Result<()> {
+        let mut rows = self.0.lock().unwrap();
+        let position = rows
+            .iter()
+            .position(|(stored, _, _)| *stored == {{aggregate}}.id().value())
+            .ok_or(ApplicationError::NotFound)?;
+        if rows[position].2 != {{aggregate}}.version() {
+            return Err(ApplicationError::Conflict);
+        }
+
+        rows.remove(position);
+        Ok(())
+    }
+}
+
+impl {{Aggregate}}Queries for InMemory{{Aggregate}}s {
+    async fn list(&self, page: u64, per_page: u64) -> Result<Page<{{Aggregate}}Output>> {
+        let rows = self.0.lock().unwrap();
+        let items = rows
+            .iter()
+            .rev()
+            .skip(((page - 1) * per_page) as usize)
+            .take(per_page as usize)
+            .map(|(id, details, version)| {
+                {{Aggregate}}Output::new(&{{Aggregate}}::restore({{Aggregate}}Id::new(*id), details.clone(), *version), *version)
+            })
+            .collect();
+
+        Ok(Page { items, total: rows.len() as u64, per_page, current_page: page })
+    }
+}

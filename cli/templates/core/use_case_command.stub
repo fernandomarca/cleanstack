@@ -1,0 +1,56 @@
+use serde::Serialize;
+use utoipa::ToSchema;
+
+use crate::ports::UnitOfWork;
+use crate::{Actor, ApplicationError};
+
+/// What the caller asks for: add the fields this use case needs.
+pub struct {{Action}}Command {}
+
+/// What the caller gets back; responses serialize it, never a model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct {{Action}}Output {}
+
+/// Describe what this use case does and who may run it. Take the ports it needs (a repository,
+/// the `Clock`, an `EventPublisher`) as generic parameters next to `U`.
+pub struct {{Action}}<U> {
+    transaction: U,
+}
+
+impl<U: UnitOfWork> {{Action}}<U> {
+    pub fn new(transaction: U) -> Self {
+        Self { transaction }
+    }
+
+    #[tracing::instrument(name = "{{context}}.{{action}}", skip_all, fields(actor = %actor.id), err(Display))]
+    pub async fn execute(&self, actor: &Actor, command: {{Action}}Command) -> Result<{{Action}}Output, ApplicationError> {
+        let {{Action}}Command {} = command;
+
+        self.transaction
+            .run(Box::pin(async move {
+                // Load the aggregate through this context's ports, change it, save it with its
+                // version, and publish its events: all inside this one transaction.
+                Ok({{Action}}Output {})
+            }))
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{InlineTransaction, member};
+
+    #[tokio::test]
+    async fn it_runs_in_one_transaction() {
+        let transaction = InlineTransaction::default();
+
+        let output = {{Action}}::new(transaction.clone())
+            .execute(&member(), {{Action}}Command {})
+            .await
+            .unwrap();
+
+        assert_eq!(output, {{Action}}Output {});
+        assert_eq!(transaction.runs(), 1);
+    }
+}

@@ -1,0 +1,94 @@
+use domain::{{context}}::{ {{Aggregate}}Details, {{Aggregate}}Event, {{Aggregate}}Id{{vo_imports}} };
+use uuid::Uuid;
+
+use super::ports::{{Aggregate}}Repository;
+use super::{{Aggregate}}Output;
+use crate::ports::{EventPublisher, UnitOfWork};
+use crate::{Actor, ApplicationError};
+
+pub struct Update{{Aggregate}}Command {
+    pub id: Uuid,
+{{command_fields}}
+    /// The version the client last saw; `None` skips the check.
+    pub expected_version: Option<u64>,
+}
+
+pub struct Update{{Aggregate}}<R, P, U> {
+    {{aggregates}}: R,
+    events: P,
+    transaction: U,
+}
+
+impl<R: {{Aggregate}}Repository, P: EventPublisher<{{Aggregate}}Event>, U: UnitOfWork> Update{{Aggregate}}<R, P, U> {
+    pub fn new({{aggregates}}: R, events: P, transaction: U) -> Self {
+        Self { {{aggregates}}, events, transaction }
+    }
+
+    /// Every signed-in actor may update a {{aggregate}}; restrict it here when your rules say so.
+    #[tracing::instrument(name = "{{context}}.update_{{aggregate}}", skip_all, fields(actor = %actor.id, {{aggregate}} = %command.id), err(Display))]
+    pub async fn execute(&self, actor: &Actor, command: Update{{Aggregate}}Command) -> Result<{{Aggregate}}Output, ApplicationError> {
+        let (id, expected_version) = ({{Aggregate}}Id::new(command.id), command.expected_version);
+        let details = {{details_from_command}};
+
+        self.transaction
+            .run(Box::pin(async move {
+                let mut {{aggregate}} = self.{{aggregates}}.find(id).await?.ok_or(ApplicationError::NotFound)?;
+                if expected_version.is_some_and(|expected| expected != {{aggregate}}.version()) {
+                    return Err(ApplicationError::Conflict);
+                }
+
+                {{aggregate}}.update(details);
+                let version = self.{{aggregates}}.save(&{{aggregate}}).await?;
+                self.events.publish({{aggregate}}.pull_events()).await?;
+
+                Ok({{Aggregate}}Output::new(&{{aggregate}}, version))
+            }))
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::{{context}}::{{Aggregate}};
+
+    use super::*;
+    use crate::{{context}}::{{aggregate}}_fakes::InMemory{{Aggregate}}s;
+    use crate::testing::{InlineTransaction, RecordedEvents, member};
+
+    async fn stored() -> (InMemory{{Aggregate}}s, Uuid) {
+        let {{aggregates}} = InMemory{{Aggregate}}s::default();
+        let id = Uuid::from_u128(1);
+        {{aggregates}}.add(&{{Aggregate}}::create({{Aggregate}}Id::new(id), {{sample_details}})).await.unwrap();
+        ({{aggregates}}, id)
+    }
+
+    fn command(id: Uuid, expected_version: Option<u64>) -> Update{{Aggregate}}Command {
+        Update{{Aggregate}}Command { id, {{changed_command}}, expected_version }
+    }
+
+    #[tokio::test]
+    async fn it_updates_the_{{aggregate}}_and_bumps_its_version() {
+        let ({{aggregates}}, id) = stored().await;
+        let events = RecordedEvents::default();
+        let update = Update{{Aggregate}}::new({{aggregates}}.clone(), events.clone(), InlineTransaction::default());
+
+        let output = update.execute(&member(), command(id, Some(1))).await.unwrap();
+
+        assert_eq!(output.version, 2);
+        let stored = {{aggregates}}.find({{Aggregate}}Id::new(id)).await.unwrap().unwrap();
+        assert_eq!(stored.details(), &{{changed_details}});
+        assert_eq!(events.all(), [{{Aggregate}}Event::Updated { id: {{Aggregate}}Id::new(id) }]);
+    }
+
+    #[tokio::test]
+    async fn a_stale_version_or_a_missing_{{aggregate}}_is_refused() {
+        let ({{aggregates}}, id) = stored().await;
+        let update = Update{{Aggregate}}::new({{aggregates}}, RecordedEvents::default(), InlineTransaction::default());
+
+        let stale = update.execute(&member(), command(id, Some(7))).await;
+        let missing = update.execute(&member(), command(Uuid::from_u128(2), None)).await;
+
+        assert!(matches!(stale, Err(ApplicationError::Conflict)));
+        assert!(matches!(missing, Err(ApplicationError::NotFound)));
+    }
+}

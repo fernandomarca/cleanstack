@@ -1,0 +1,12 @@
+use application::{{context}}::{{Aggregate}}Output;
+
+use super::handlers;
+
+/// Merged by `http::registry` into `openapi::document()`.
+#[derive(utoipa::OpenApi)]
+#[openapi(
+    paths(handlers::index, handlers::store, handlers::show, handlers::update, handlers::destroy),
+    components(schemas({{Aggregate}}Output)),
+    tags((name = "{{aggregates}}", description = "Creating, listing, showing, updating and deleting {{aggregates}} ({{context}} context)"))
+)]
+pub struct Api;

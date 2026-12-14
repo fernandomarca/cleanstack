@@ -1,0 +1,35 @@
+
+pub trait {{Aggregate}}Repository: Send + Sync {
+    fn find(
+        &self,
+        id: domain::{{context}}::{{Aggregate}}Id,
+    ) -> impl std::future::Future<Output = crate::ports::Result<Option<domain::{{context}}::{{Aggregate}}>>> + Send;
+
+    /// Stores a new {{aggregate}} and returns its stored version (1).
+    fn add(
+        &self,
+        {{aggregate}}: &domain::{{context}}::{{Aggregate}},
+    ) -> impl std::future::Future<Output = crate::ports::Result<u64>> + Send;
+
+    /// Stores changes only if nobody saved the {{aggregate}} since it was loaded, and returns the new
+    /// version: `ApplicationError::Conflict` otherwise, `NotFound` when it is gone.
+    fn save(
+        &self,
+        {{aggregate}}: &domain::{{context}}::{{Aggregate}},
+    ) -> impl std::future::Future<Output = crate::ports::Result<u64>> + Send;
+
+    /// Deletes the {{aggregate}} only if nobody saved it since it was loaded, like `save`.
+    fn remove(
+        &self,
+        {{aggregate}}: &domain::{{context}}::{{Aggregate}},
+    ) -> impl std::future::Future<Output = crate::ports::Result<()>> + Send;
+}
+
+/// Read side for {{aggregates}}: pages of outputs, newest first.
+pub trait {{Aggregate}}Queries: Send + Sync {
+    fn list(
+        &self,
+        page: u64,
+        per_page: u64,
+    ) -> impl std::future::Future<Output = crate::ports::Result<crate::Page<crate::{{context}}::{{Aggregate}}Output>>> + Send;
+}

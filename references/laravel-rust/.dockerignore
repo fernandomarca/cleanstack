@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.git
+.github
+.agents
+.cargo/config.local.toml
+.vscode
+.idea
+target
+node_modules
+public/build
+public/hot
+bootstrap/ssr
+storage
+docs
+*.md

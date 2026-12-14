@@ -1,0 +1,58 @@
+use infrastructure::identity::UserModel;
+use infrastructure::{{context}}::{{Aggregate}}Model;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+async fn member() -> UserModel {
+    create!(UserModel::factory() { email: "member@example.test" }).await.unwrap()
+}
+
+#[laravel::test]
+async fn {{aggregates}}_are_listed_created_edited_and_deleted_from_their_pages(app: Application) {
+    let user = member().await;
+
+    app.get("/{{url}}/create")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("{{page}}/Create");
+    app.post("/{{url}}")
+        .acting_as(&user)
+        .from("/{{url}}/create")
+        .form([{{sample_form}}])
+        .await
+        .assert_redirect_to("/{{url}}");
+
+    let id = {{Aggregate}}Model::query().first().await.unwrap().unwrap().id;
+    app.get("/{{url}}")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("{{page}}/Index")
+        .has_count("{{aggregates}}.data", 1);
+    app.get(format!("/{{url}}/{id}/edit"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("{{page}}/Edit")
+        .equals("{{aggregate}}.version", 1);
+
+    app.put(format!("/{{url}}/{id}"))
+        .acting_as(&user)
+        .from(&format!("/{{url}}/{id}/edit"))
+        .form([{{changed_form}}])
+        .await
+        .assert_redirect_to("/{{url}}");
+    app.assert_database_has("{{table}}", json!({ "id": id, "version": 2 })).await;
+
+    app.delete(format!("/{{url}}/{id}"))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/{{url}}");
+    app.assert_database_missing("{{table}}", json!({ "id": id })).await;
+}
+
+#[laravel::test]
+async fn guests_are_sent_to_the_login_page(app: Application) {
+    app.get("/{{url}}").await.assert_redirect_to("/login");
+}

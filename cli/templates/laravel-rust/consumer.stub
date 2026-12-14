@@ -1,0 +1,53 @@
+//! {{context}}'s reaction to `{{source}}` v{{version}}, read through {{context}}'s own type: an
+//! anticorruption layer. It never imports the {{source_context}} context.
+
+use laravel::queue::{Queueable, job};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::inbox;
+use crate::outbox::OutboxMessageModel;
+
+/// {{context}}'s view of the event. Add only the fields it needs, named as in the published payload
+/// (docs/context-map.md lists them): a field that the payload lacks fails the delivery.
+#[derive(Deserialize)]
+struct {{Event}} {}
+
+/// Queues the reaction to each `{{source}}` v{{version}} message, and ignores every other one.
+pub(crate) async fn consume(message: &OutboxMessageModel) -> laravel::Result<()> {
+    if (message.event_type.as_str(), message.event_version) != ("{{source}}", {{version}}) {
+        return Ok(());
+    }
+    let {{Event}} {} = message.read()?;
+
+    {{Job}} {
+        message_id: message.id,
+    }
+    .dispatch()
+    .await?;
+
+    Ok(())
+}
+
+/// The reaction, run once per message however often the queue delivers it.
+#[derive(Queueable)]
+pub struct {{Job}} {
+    /// The outbox message being consumed: the inbox's idempotency key. Add what the reaction needs.
+    pub message_id: Uuid,
+}
+
+#[job(name = "{{context}}.{{job}}", tries = 5, backoff = [10.seconds(), 1.minutes(), 5.minutes()])]
+impl {{Job}} {
+    async fn handle(self) -> laravel::Result<()> {
+        inbox::once("{{context}}.{{job}}", self.message_id, async || {
+            // Run one of {{context}}'s use cases here as `application::Actor::system()`, mapping its
+            // error with `crate::shared::into_laravel`: work that no person started...
+            tracing::info!(message = %self.message_id, "{{context}} reacted to {{source}}");
+
+            Ok(())
+        })
+        .await?;
+
+        Ok(())
+    }
+}

@@ -1,0 +1,4 @@
+
+pub fn {{action}}() -> application::{{context}}::{{Action}}<super::Transaction> {
+    application::{{context}}::{{Action}}::new(infrastructure::shared::LaravelUnitOfWork)
+}

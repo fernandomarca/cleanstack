@@ -1,0 +1,9 @@
+use crate::outbox::OutboxMessageModel;
+
+/// Turns this context's stored events into framework events, broadcasts and jobs. Match on
+/// `(message.event_type, message.event_version)` and read each payload with `message.read()`.
+pub(crate) async fn deliver(message: &OutboxMessageModel) -> laravel::Result<()> {
+    tracing::info!(event = message.event_type, aggregate = %message.aggregate_id, "{{context}} event delivered");
+
+    Ok(())
+}

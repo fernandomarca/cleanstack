@@ -1,0 +1,201 @@
+use application::{{context}}::{
+    Create{{Aggregate}}Command, Delete{{Aggregate}}Command, Get{{Aggregate}}Query, List{{Aggregates}}Query, Update{{Aggregate}}Command,
+    {{Aggregate}}Output,
+};
+use infrastructure::identity::UserModel;
+use laravel::http::{Created, NoContent};
+use laravel::pagination::{self, Paginator};
+use laravel::prelude::*;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::http::actor::actor;
+use crate::http::errors::OrHttp;
+use crate::http::openapi::{CodedErrorResponse, ErrorResponse, PaginatedResponse, ValidationErrorResponse};
+use crate::http::pagination::to_paginator;
+use crate::use_cases;
+
+const PER_PAGE: u64 = 15;
+
+/// A new {{aggregate}}.
+#[laravel::input]
+#[validate(authenticated)]
+#[derive(ToSchema)]
+pub struct New{{Aggregate}} {
+{{input_fields}}}
+
+impl New{{Aggregate}} {
+    pub fn into_command(self) -> Create{{Aggregate}}Command {
+        Create{{Aggregate}}Command { {{command_from_input}} }
+    }
+}
+
+/// The {{aggregate}}'s new values.
+#[laravel::input]
+#[validate(authenticated)]
+#[derive(ToSchema)]
+pub struct Changed{{Aggregate}} {
+{{input_fields}}    /// The version the client last saw; omit to skip the check.
+    pub expected_version: Option<u64>,
+}
+
+impl Changed{{Aggregate}} {
+    pub fn into_command(self, id: Uuid) -> Update{{Aggregate}}Command {
+        Update{{Aggregate}}Command { id, {{command_from_input}}, expected_version: self.expected_version }
+    }
+}
+
+#[laravel::query]
+pub struct VersionCheck {
+    /// The version the client last saw; omit to skip the check.
+    pub expected_version: Option<u64>,
+}
+
+/// List {{aggregates}}
+///
+/// Newest first, 15 per page.
+#[utoipa::path(
+    get,
+    path = "/api/{{url}}",
+    operation_id = "{{aggregates}}.index",
+    tag = "{{aggregates}}",
+    security(("bearer" = [])),
+    params(("page" = Option<u64>, Query, description = "Page number, from 1")),
+    responses(
+        (status = 200, description = "One page of {{aggregates}}", body = PaginatedResponse<{{Aggregate}}Output>),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+    )
+)]
+pub async fn index(Authenticated(user): Authenticated<UserModel>) -> laravel::Result<Json<Paginator<{{Aggregate}}Output>>> {
+    let page = use_cases::{{context}}::list_{{aggregates}}()
+        .execute(
+            &actor(&user),
+            List{{Aggregates}}Query {
+                page: pagination::current_page(),
+                per_page: PER_PAGE,
+            },
+        )
+        .await
+        .or_http()?;
+
+    Ok(Json(to_paginator(page)))
+}
+
+/// Create a {{aggregate}}
+#[utoipa::path(
+    post,
+    path = "/api/{{url}}",
+    operation_id = "{{aggregates}}.store",
+    tag = "{{aggregates}}",
+    security(("bearer" = [])),
+    request_body = New{{Aggregate}},
+    responses(
+        (status = 201, description = "Created, at version 1", body = {{Aggregate}}Output),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 422, description = "Invalid input", body = ValidationErrorResponse),
+    )
+)]
+pub async fn store(
+    Authenticated(user): Authenticated<UserModel>,
+    Valid(input): Valid<New{{Aggregate}}>,
+) -> laravel::Result<Created<{{Aggregate}}Output>> {
+    let {{aggregate}} = use_cases::{{context}}::create_{{aggregate}}()
+        .execute(&actor(&user), input.into_command())
+        .await
+        .or_http()?;
+
+    Ok(Created({{aggregate}}))
+}
+
+/// Show a {{aggregate}}
+#[utoipa::path(
+    get,
+    path = "/api/{{url}}/{{{aggregate}}}",
+    operation_id = "{{aggregates}}.show",
+    tag = "{{aggregates}}",
+    security(("bearer" = [])),
+    params(("{{aggregate}}" = Uuid, Path, description = "The {{aggregate}}'s id")),
+    responses(
+        (status = 200, description = "The {{aggregate}}", body = {{Aggregate}}Output),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 404, description = "No such {{aggregate}} (`not_found`)", body = CodedErrorResponse),
+    )
+)]
+pub async fn show(
+    Authenticated(user): Authenticated<UserModel>,
+    Params(id): Params<Uuid>,
+) -> laravel::Result<Json<{{Aggregate}}Output>> {
+    let {{aggregate}} = use_cases::{{context}}::get_{{aggregate}}()
+        .execute(&actor(&user), Get{{Aggregate}}Query { id })
+        .await
+        .or_http()?;
+
+    Ok(Json({{aggregate}}))
+}
+
+/// Update a {{aggregate}}
+#[utoipa::path(
+    put,
+    path = "/api/{{url}}/{{{aggregate}}}",
+    operation_id = "{{aggregates}}.update",
+    tag = "{{aggregates}}",
+    security(("bearer" = [])),
+    params(("{{aggregate}}" = Uuid, Path, description = "The {{aggregate}}'s id")),
+    request_body = Changed{{Aggregate}},
+    responses(
+        (status = 200, description = "The {{aggregate}}, at its new version", body = {{Aggregate}}Output),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 404, description = "No such {{aggregate}} (`not_found`)", body = CodedErrorResponse),
+        (status = 409, description = "Stale `expected_version` (`conflict.stale_version`)", body = CodedErrorResponse),
+        (status = 422, description = "Invalid input", body = ValidationErrorResponse),
+    )
+)]
+pub async fn update(
+    Authenticated(user): Authenticated<UserModel>,
+    Params(id): Params<Uuid>,
+    Valid(input): Valid<Changed{{Aggregate}}>,
+) -> laravel::Result<Json<{{Aggregate}}Output>> {
+    let {{aggregate}} = use_cases::{{context}}::update_{{aggregate}}()
+        .execute(&actor(&user), input.into_command(id))
+        .await
+        .or_http()?;
+
+    Ok(Json({{aggregate}}))
+}
+
+/// Delete a {{aggregate}}
+#[utoipa::path(
+    delete,
+    path = "/api/{{url}}/{{{aggregate}}}",
+    operation_id = "{{aggregates}}.destroy",
+    tag = "{{aggregates}}",
+    security(("bearer" = [])),
+    params(
+        ("{{aggregate}}" = Uuid, Path, description = "The {{aggregate}}'s id"),
+        ("expected_version" = Option<u64>, Query, description = "The version the client last saw; omit to skip the check"),
+    ),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 404, description = "No such {{aggregate}} (`not_found`)", body = CodedErrorResponse),
+        (status = 409, description = "Stale `expected_version` (`conflict.stale_version`)", body = CodedErrorResponse),
+    )
+)]
+pub async fn destroy(
+    Authenticated(user): Authenticated<UserModel>,
+    Params(id): Params<Uuid>,
+    Query(check): Query<VersionCheck>,
+) -> laravel::Result<NoContent> {
+    use_cases::{{context}}::delete_{{aggregate}}()
+        .execute(
+            &actor(&user),
+            Delete{{Aggregate}}Command {
+                id,
+                expected_version: check.expected_version,
+            },
+        )
+        .await
+        .or_http()?;
+
+    Ok(NoContent)
+}

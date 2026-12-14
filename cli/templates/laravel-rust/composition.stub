@@ -1,0 +1,46 @@
+
+pub fn create_{{aggregate}}() -> application::{{context}}::Create{{Aggregate}}<
+    infrastructure::{{context}}::Laravel{{Aggregate}}Repository,
+    infrastructure::shared::LaravelIdGenerator,
+    {{publisher}},
+    super::Transaction,
+> {
+    application::{{context}}::Create{{Aggregate}}::new(
+        infrastructure::{{context}}::Laravel{{Aggregate}}Repository,
+        infrastructure::shared::LaravelIdGenerator,
+        {{publisher}},
+        infrastructure::shared::LaravelUnitOfWork,
+    )
+}
+
+pub fn get_{{aggregate}}() -> application::{{context}}::Get{{Aggregate}}<infrastructure::{{context}}::Laravel{{Aggregate}}Repository> {
+    application::{{context}}::Get{{Aggregate}}::new(infrastructure::{{context}}::Laravel{{Aggregate}}Repository)
+}
+
+pub fn list_{{aggregates}}() -> application::{{context}}::List{{Aggregates}}<infrastructure::{{context}}::Laravel{{Aggregate}}Queries> {
+    application::{{context}}::List{{Aggregates}}::new(infrastructure::{{context}}::Laravel{{Aggregate}}Queries)
+}
+
+pub fn update_{{aggregate}}() -> application::{{context}}::Update{{Aggregate}}<
+    infrastructure::{{context}}::Laravel{{Aggregate}}Repository,
+    {{publisher}},
+    super::Transaction,
+> {
+    application::{{context}}::Update{{Aggregate}}::new(
+        infrastructure::{{context}}::Laravel{{Aggregate}}Repository,
+        {{publisher}},
+        infrastructure::shared::LaravelUnitOfWork,
+    )
+}
+
+pub fn delete_{{aggregate}}() -> application::{{context}}::Delete{{Aggregate}}<
+    infrastructure::{{context}}::Laravel{{Aggregate}}Repository,
+    {{publisher}},
+    super::Transaction,
+> {
+    application::{{context}}::Delete{{Aggregate}}::new(
+        infrastructure::{{context}}::Laravel{{Aggregate}}Repository,
+        {{publisher}},
+        infrastructure::shared::LaravelUnitOfWork,
+    )
+}

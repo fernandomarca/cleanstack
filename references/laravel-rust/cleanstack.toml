@@ -1,0 +1,4 @@
+# The layout of the code `cleanstack` generates here (ADR 0004). `cleanstack upgrade` explains how to move to a
+# newer layout; `cleanstack new` writes a project's own copy.
+framework = "laravel-rust"
+layout = 2

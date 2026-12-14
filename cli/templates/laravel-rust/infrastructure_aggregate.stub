@@ -1,0 +1,121 @@
+use application::ports::Result;
+use application::{{context}}::ports::{ {{Aggregate}}Queries, {{Aggregate}}Repository };
+use application::{{context}}::{{Aggregate}}Output;
+use application::{ApplicationError, Page};
+use domain::{{context}}::{ {{Aggregate}}, {{Aggregate}}Details, {{Aggregate}}Id{{vo_imports}} };
+use laravel::model::{create, model, update};
+use laravel::time::Timestamp;
+use uuid::Uuid;
+
+use crate::shared::infrastructure;
+
+#[model(table = "{{table}}")]
+pub struct {{Aggregate}}Model {
+    pub id: Uuid,
+{{model_fields}}
+    pub version: i64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+pub struct Laravel{{Aggregate}}Repository;
+
+impl {{Aggregate}}Repository for Laravel{{Aggregate}}Repository {
+    async fn find(&self, id: {{Aggregate}}Id) -> Result<Option<{{Aggregate}}>> {
+        let Some(model) = {{Aggregate}}Model::find(id.value()).await.map_err(infrastructure)? else {
+            return Ok(None);
+        };
+
+        Ok(Some({{Aggregate}}::restore(id, details(&model)?, model.version as u64)))
+    }
+
+    async fn add(&self, {{aggregate}}: &{{Aggregate}}) -> Result<u64> {
+        create!({{Aggregate}}Model {
+            id: {{aggregate}}.id().value(),
+            {{model_values}},
+            version: 1_i64,
+        })
+        .await
+        .map_err(infrastructure)?;
+
+        Ok(1)
+    }
+
+    async fn save(&self, {{aggregate}}: &{{Aggregate}}) -> Result<u64> {
+        let stored = {{aggregate}}.version() as i64;
+        let updated = update!(
+            {{Aggregate}}Model::query()
+                .filter({{Aggregate}}Model::id.eq({{aggregate}}.id().value()) & {{Aggregate}}Model::version.eq(stored)) {
+                {{model_values}},
+                version: stored + 1,
+            }
+        )
+        .await
+        .map_err(infrastructure)?;
+
+        if updated == 0 {
+            return Err(stale_or_missing({{aggregate}}.id()).await);
+        }
+
+        Ok({{aggregate}}.version() + 1)
+    }
+
+    async fn remove(&self, {{aggregate}}: &{{Aggregate}}) -> Result<()> {
+        let deleted = {{Aggregate}}Model::query()
+            .filter({{Aggregate}}Model::id.eq({{aggregate}}.id().value()) & {{Aggregate}}Model::version.eq({{aggregate}}.version() as i64))
+            .delete()
+            .await
+            .map_err(infrastructure)?;
+
+        if deleted == 0 {
+            return Err(stale_or_missing({{aggregate}}.id()).await);
+        }
+
+        Ok(())
+    }
+}
+
+/// The stored row as domain values; a row that breaks a rule written since is reported, not hidden.
+fn details(model: &{{Aggregate}}Model) -> Result<{{Aggregate}}Details> {
+    Ok({{details_from_model}})
+}
+
+/// Why a write guarded by the version touched nothing: someone saved it meanwhile, or it is gone.
+async fn stale_or_missing(id: {{Aggregate}}Id) -> ApplicationError {
+    match {{Aggregate}}Model::find(id.value()).await {
+        Ok(Some(_)) => ApplicationError::Conflict,
+        Ok(None) => ApplicationError::NotFound,
+        Err(error) => infrastructure(error),
+    }
+}
+
+pub struct Laravel{{Aggregate}}Queries;
+
+impl {{Aggregate}}Queries for Laravel{{Aggregate}}Queries {
+    async fn list(&self, page: u64, per_page: u64) -> Result<Page<{{Aggregate}}Output>> {
+        let paginator = {{Aggregate}}Model::query()
+            .order_by({{Aggregate}}Model::created_at.desc())
+            .order_by({{Aggregate}}Model::id.desc())
+            .paginate(per_page)
+            .page(Some(page))
+            .await
+            .map_err(infrastructure)?;
+
+        let items = paginator
+            .items()
+            .iter()
+            .map(|model| {{Aggregate}}Output {
+                id: model.id,
+                {{output_from_model}},
+                version: model.version as u64,
+            })
+            .collect();
+
+        Ok(Page {
+            items,
+            total: paginator.total(),
+            per_page,
+            current_page: page,
+        })
+    }
+}

@@ -1,0 +1,47 @@
+use serde::Serialize;
+use utoipa::ToSchema;
+
+use crate::{Actor, ApplicationError};
+
+/// What the caller asks for: add the filters this query needs.
+pub struct {{Action}}Query {}
+
+/// What the caller gets back; responses serialize it, never a model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct {{Action}}Output {}
+
+/// Describe what this query returns and who may run it. Reads go through a query port of this
+/// context returning summaries, never domain entities: take it as a generic parameter.
+pub struct {{Action}};
+
+impl {{Action}} {
+    pub fn new() -> Self {
+        Self
+    }
+
+    #[tracing::instrument(name = "{{context}}.{{action}}", skip_all, fields(actor = %actor.id), err(Display))]
+    pub async fn execute(&self, actor: &Actor, query: {{Action}}Query) -> Result<{{Action}}Output, ApplicationError> {
+        let {{Action}}Query {} = query;
+
+        Ok({{Action}}Output {})
+    }
+}
+
+impl Default for {{Action}} {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::member;
+
+    #[tokio::test]
+    async fn it_answers() {
+        let output = {{Action}}::new().execute(&member(), {{Action}}Query {}).await.unwrap();
+
+        assert_eq!(output, {{Action}}Output {});
+    }
+}

@@ -1,0 +1,132 @@
+use std::fmt;
+
+use uuid::Uuid;
+
+use crate::shared::{DomainRule, RuleKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct {{Aggregate}}Id(Uuid);
+
+impl {{Aggregate}}Id {
+    pub fn new(value: Uuid) -> Self {
+        Self(value)
+    }
+
+    pub fn value(self) -> Uuid {
+        self.0
+    }
+}
+
+impl fmt::Display for {{Aggregate}}Id {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+{{value_objects}}
+/// What a {{aggregate}} holds, already valid: created and updated as a whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct {{Aggregate}}Details {
+{{details_fields}}}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum {{Aggregate}}Event {
+    Created { id: {{Aggregate}}Id },
+    Updated { id: {{Aggregate}}Id },
+    Removed { id: {{Aggregate}}Id },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum {{Aggregate}}Error {
+{{error_variants}}}
+
+impl DomainRule for {{Aggregate}}Error {
+    fn code(&self) -> &'static str {
+        {{error_codes}}
+    }
+
+    fn kind(&self) -> RuleKind {
+        {{error_kinds}}
+    }
+}
+
+/// The {{aggregate}} aggregate root. `version` counts stored changes for optimistic concurrency.
+#[derive(Debug)]
+pub struct {{Aggregate}} {
+    id: {{Aggregate}}Id,
+    details: {{Aggregate}}Details,
+    version: u64,
+    events: Vec<{{Aggregate}}Event>,
+}
+
+impl {{Aggregate}} {
+    pub fn create(id: {{Aggregate}}Id, details: {{Aggregate}}Details) -> Self {
+        Self { id, details, version: 0, events: vec![{{Aggregate}}Event::Created { id }] }
+    }
+
+    pub fn restore(id: {{Aggregate}}Id, details: {{Aggregate}}Details, version: u64) -> Self {
+        Self { id, details, version, events: Vec::new() }
+    }
+
+    pub fn update(&mut self, details: {{Aggregate}}Details) {
+        self.details = details;
+        self.events.push({{Aggregate}}Event::Updated { id: self.id });
+    }
+
+    /// Records the removal; the repository deletes the stored {{aggregate}}.
+    pub fn remove(&mut self) {
+        self.events.push({{Aggregate}}Event::Removed { id: self.id });
+    }
+
+    pub fn pull_events(&mut self) -> Vec<{{Aggregate}}Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    pub fn id(&self) -> {{Aggregate}}Id {
+        self.id
+    }
+
+    pub fn details(&self) -> &{{Aggregate}}Details {
+        &self.details
+    }
+{{getters}}
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creating_announces_the_new_{{aggregate}}() {
+        let id = {{Aggregate}}Id::new(Uuid::from_u128(1));
+        let mut {{aggregate}} = {{Aggregate}}::create(id, {{sample_details}});
+
+        assert_eq!({{aggregate}}.pull_events(), [{{Aggregate}}Event::Created { id }]);
+    }
+
+    #[test]
+    fn updating_and_removing_are_announced() {
+        let id = {{Aggregate}}Id::new(Uuid::from_u128(1));
+        let mut {{aggregate}} = {{Aggregate}}::restore(id, {{sample_details}}, 1);
+        let changed = {{changed_details}};
+
+        {{aggregate}}.update(changed.clone());
+        {{aggregate}}.remove();
+
+        assert_eq!({{aggregate}}.details(), &changed);
+        assert_eq!(
+            {{aggregate}}.pull_events(),
+            [{{Aggregate}}Event::Updated { id }, {{Aggregate}}Event::Removed { id }]
+        );
+    }
+{{#strings}}
+
+    #[test]
+    fn {{first_string}}s_are_validated() {
+        assert_eq!({{Aggregate}}{{FirstString}}::parse("  "), Err({{Aggregate}}Error::Invalid{{FirstString}}));
+        assert_eq!({{Aggregate}}Error::Invalid{{FirstString}}.code(), "{{context}}.invalid_{{aggregate}}_{{first_string}}");
+    }
+{{/strings}}
+}

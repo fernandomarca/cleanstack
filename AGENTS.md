@@ -15,5 +15,5 @@ A monorepo: the `cleanstack` CLI and the reference applications it generates pro
 
 - Name: "cleanstack", described as "Clean Architecture & DDD for Laravel Rust"; never start a project name with "Laravel" (Laravel trademark policy).
 - A change that breaks generated code bumps `layout` in `cli/src/layout.rs`, with notes for `cleanstack upgrade`.
-- Next planned step: organizing the core by context (`references/laravel-rust/docs/adr/0005-core-per-context.md`, proposed).
+- Next planned steps, in order: API-only projects (`references/laravel-rust/docs/adr/0006-api-only-projects.md`, proposed), then organizing the core by context (`references/laravel-rust/docs/adr/0005-core-per-context.md`, proposed).
 - Docs are bilingual (English and `.pt-BR.md`).

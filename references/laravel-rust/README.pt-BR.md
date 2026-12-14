@@ -36,6 +36,7 @@ Saiba mais: [ADR 0001](docs/adr/0001-clean-architecture-core.pt-BR.md) (camadas 
 [ADR 0002](docs/adr/0002-ddd-tactical-patterns.pt-BR.md) (padrões de DDD),
 [ADR 0003](docs/adr/0003-integration-between-contexts.pt-BR.md) (integração entre contextos),
 [ADR 0005](docs/adr/0005-core-per-context.pt-BR.md) (quando organizar o núcleo por contexto),
+[ADR 0006](docs/adr/0006-api-only-projects.pt-BR.md) (projetos só de API),
 [context map](docs/context-map.pt-BR.md) e [glossário](docs/glossary.pt-BR.md).
 
 ## Arquitetura

@@ -18,37 +18,67 @@ projeto tem muitos contextos, times donos deles ou contextos que podem virar ser
 
 ### Os layouts comparados
 
-Com dois contextos, `billing` e `shipping`; uma pasta sem `[crate]` é um módulo:
+Com dois contextos, `billing` e `shipping`. 📦 é um crate e 📁, um módulo dentro de um:
+
+**Camadas (hoje): um crate por camada**
 
 ```
-Camadas (hoje)                  A: um crate por contexto
+shop/                          📦 a aplicação
+└── core/
+    ├── domain/                📦  ← sem o framework
+    │   ├── billing/           📁
+    │   ├── shipping/          📁
+    │   └── shared/            📁
+    ├── application/           📦  ← sem o framework
+    │   ├── billing/           📁
+    │   └── shipping/          📁
+    └── infrastructure/        📦  ← usa o framework
+        ├── billing/           📁
+        ├── shipping/          📁
+        └── outbox, inbox...   📁
+```
 
-shop/                 [crate]      shop/                     [crate]
-  core/                              contexts/
-    domain/           [crate]          billing/              [crate]
-      billing/                           domain/
-      shipping/                          application/
-      shared/                            infrastructure/
-    application/      [crate]          shipping/             [crate]
-      billing/                           ...
-      shipping/                      shared/               [3 crates]
-    infrastructure/   [crate]
-      billing/
-      shipping/
-      outbox, inbox...
+**A: um crate por contexto**
 
-B: dois crates por contexto        C: um crate por camada e contexto
+```
+shop/                          📦 a aplicação
+├── contexts/
+│   ├── billing/               📦  ← ele inteiro enxerga o framework
+│   │   ├── domain/            📁
+│   │   ├── application/       📁
+│   │   └── infrastructure/    📁
+│   └── shipping/              📦
+│       └── (os mesmos 3)      📁📁📁
+└── shared/                    📦📦📦
+```
 
-shop/                 [crate]      shop/                     [crate]
-  contexts/                          contexts/
-    billing/                           billing/
-      core/           [crate]            domain/             [crate]
-        domain/                          application/        [crate]
-        application/                     infrastructure/     [crate]
-      infrastructure/ [crate]          shipping/
-    shipping/                            ...               [3 crates]
-      ...           [2 crates]       shared/               [3 crates]
-  shared/           [3 crates]
+**B: dois crates por contexto**
+
+```
+shop/                          📦 a aplicação
+├── contexts/
+│   ├── billing/
+│   │   ├── core/              📦  ← sem o framework
+│   │   │   ├── domain/        📁
+│   │   │   └── application/   📁
+│   │   └── infrastructure/    📦  ← usa o framework
+│   └── shipping/
+│       └── (os mesmos 2)      📦📦
+└── shared/                    📦📦📦
+```
+
+**C: um crate por camada e contexto**
+
+```
+shop/                          📦 a aplicação
+├── contexts/
+│   ├── billing/
+│   │   ├── domain/            📦  ← sem o framework
+│   │   ├── application/       📦  ← sem o framework
+│   │   └── infrastructure/    📦  ← usa o framework
+│   └── shipping/
+│       └── (os mesmos 3)      📦📦📦
+└── shared/                    📦📦📦
 ```
 
 O compilador protege uma fronteira entre crates; uma fronteira entre módulos precisa de um teste:

@@ -18,37 +18,67 @@ has many contexts, teams that own them, or contexts that may become services of 
 
 ### The layouts compared
 
-With two contexts, `billing` and `shipping`; a folder without `[crate]` is a module:
+With two contexts, `billing` and `shipping`. 📦 is a crate and 📁 a module inside one:
+
+**Layers (today): one crate per layer**
 
 ```
-Layers (today)                A: one crate per context
+shop/                          📦 the application
+└── core/
+    ├── domain/                📦  ← without the framework
+    │   ├── billing/           📁
+    │   ├── shipping/          📁
+    │   └── shared/            📁
+    ├── application/           📦  ← without the framework
+    │   ├── billing/           📁
+    │   └── shipping/          📁
+    └── infrastructure/        📦  ← uses the framework
+        ├── billing/           📁
+        ├── shipping/          📁
+        └── outbox, inbox...   📁
+```
 
-shop/                 [crate]      shop/                     [crate]
-  core/                              contexts/
-    domain/           [crate]          billing/              [crate]
-      billing/                           domain/
-      shipping/                          application/
-      shared/                            infrastructure/
-    application/      [crate]          shipping/             [crate]
-      billing/                           ...
-      shipping/                      shared/               [3 crates]
-    infrastructure/   [crate]
-      billing/
-      shipping/
-      outbox, inbox...
+**A: one crate per context**
 
-B: two crates per context          C: one crate per layer and context
+```
+shop/                          📦 the application
+├── contexts/
+│   ├── billing/               📦  ← all of it sees the framework
+│   │   ├── domain/            📁
+│   │   ├── application/       📁
+│   │   └── infrastructure/    📁
+│   └── shipping/              📦
+│       └── (the same 3)       📁📁📁
+└── shared/                    📦📦📦
+```
 
-shop/                 [crate]      shop/                     [crate]
-  contexts/                          contexts/
-    billing/                           billing/
-      core/           [crate]            domain/             [crate]
-        domain/                          application/        [crate]
-        application/                     infrastructure/     [crate]
-      infrastructure/ [crate]          shipping/
-    shipping/                            ...               [3 crates]
-      ...           [2 crates]       shared/               [3 crates]
-  shared/           [3 crates]
+**B: two crates per context**
+
+```
+shop/                          📦 the application
+├── contexts/
+│   ├── billing/
+│   │   ├── core/              📦  ← without the framework
+│   │   │   ├── domain/        📁
+│   │   │   └── application/   📁
+│   │   └── infrastructure/    📦  ← uses the framework
+│   └── shipping/
+│       └── (the same 2)       📦📦
+└── shared/                    📦📦📦
+```
+
+**C: one crate per layer and context**
+
+```
+shop/                          📦 the application
+├── contexts/
+│   ├── billing/
+│   │   ├── domain/            📦  ← without the framework
+│   │   ├── application/       📦  ← without the framework
+│   │   └── infrastructure/    📦  ← uses the framework
+│   └── shipping/
+│       └── (the same 3)       📦📦📦
+└── shared/                    📦📦📦
 ```
 
 The compiler guards a boundary between crates; a boundary between modules needs a test:

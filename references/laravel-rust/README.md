@@ -115,6 +115,9 @@ The users list refreshes live, and customers receive their orders' changes, thro
    `openssl rand -hex 32` for the secret).
 2. Run `laravel reverb:start` in a second terminal, and restart `laravel dev` so Vite picks up the key.
 
+Clients outside the browser authorize their private channels at `POST /api/broadcasting/auth`, with
+their API token.
+
 ### The API
 
 ```shell
@@ -163,10 +166,12 @@ context, and none of the `sales` example:
 ```shell
 cargo install --path ../../cli   # once; puts `cleanstack` on your PATH
 cleanstack new shop               # then follow its "Next steps"
+cleanstack new shop-api --api     # only an API: no pages, session login or Node
 ```
 
 The project is assembled from this repository when the CLI is built: the files listed in
-[`cli/templates/laravel-rust/template.manifest`](../../cli/templates/laravel-rust/template.manifest), minus the lines between skip marker comments,
+[`cli/templates/laravel-rust/template.manifest`](../../cli/templates/laravel-rust/template.manifest), minus the lines between skip marker comments
+(and, with `--api`, the web code: [ADR 0006](docs/adr/0006-api-only-projects.md)),
 plus [`cli/templates/laravel-rust/project/`](../../cli/templates/laravel-rust/project) (its README, glossary and context map). The
 build fails if the example's vocabulary would leak, and an end-to-end test creates a project, runs
 its formatting, lint and test suite, grows it with the generators and runs them again.
@@ -178,7 +183,7 @@ It only edits files, so it runs instantly, even when the project does not compil
 
 ```shell
 cargo install --path ../../cli                         # once; puts `cleanstack` on your PATH
-cleanstack g scaffold invoice -c billing number total:int due_on:date?  # the whole CRUD, from the domain to /api/invoices
+cleanstack g scaffold invoice -c billing number total:int 'due_on:date?'  # the whole CRUD, from the domain to /api/invoices
 cleanstack g scaffold invoice -c billing number --inertia  # also its pages: list, create, edit, delete
 cleanstack g scaffold invoice -c billing --dry-run      # list the changes without writing
 cleanstack g aggregate invoice -c billing number        # only the core: domain, use cases, adapters, migration
@@ -192,8 +197,8 @@ cleanstack completions fish > ~/.config/fish/completions/cleanstack.fish  # or b
 ```
 
 Fields are `name:type`, with the types `string` (1 to 255 characters, the default), `text`, `int`,
-`bool`, `date` and `uuid` (another aggregate's id), and `?` for an optional one (quote it in zsh:
-`'due_on:date?'`); in a terminal, the CLI asks for them when none are given, and a script gets a
+`bool`, `date` and `uuid` (another aggregate's id), and `?` for an optional one (in quotes, as some shells
+expand it: `'due_on:date?'`); in a terminal, the CLI asks for them when none are given, and a script gets a
 single `name:string`. `cleanstack g scaffold` (or `g aggregate`, then `g resource`) gives the `Invoice`
 aggregate a whole CRUD:
 

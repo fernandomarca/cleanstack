@@ -21,13 +21,89 @@ específico dele.
 
 ## Começando
 
+### Requisitos
+
+- Rust 1.99 ou mais novo
+- Docker (cada projeto traz um `compose.yaml`), ou seus próprios PostgreSQL e Redis
+- Node.js 24 e npm, só para projetos full stack
+- Opcional: o [Laravel CLI](https://laravel.com/rust/docs/installation). Sem ele, troque
+  `laravel <comando>` por `cargo run -- <comando>`, e `laravel dev` por `npm run dev`.
+
+### Instalar a CLI
+
 ```shell
-cargo install --path cli                    # coloca o `cleanstack` no PATH
-cleanstack new loja                         # um projeto com a fundação e o contexto identity
-cleanstack new loja-api --api               # ou só uma API: sem páginas, login por sessão nem Node (ADR 0006)
-cd loja
-cleanstack g scaffold invoice -c billing number total:int due_on:date? --inertia
+cargo install --git https://github.com/fernandomarca/cleanstack cleanstack
 ```
+
+A partir de um clone deste repositório, use `cargo install --path cli`. Para reinstalar, acrescente
+`--force`.
+
+### Um projeto full stack
+
+Páginas em Inertia + React, login por sessão e as rotas `/api`:
+
+```shell
+cleanstack new loja && cd loja
+docker compose up -d        # PostgreSQL na 5432, Redis na 6379
+laravel key:generate        # cria o .env com um APP_KEY novo
+npm install                 # antes dos geradores: eles formatam as páginas com o formatador do projeto
+
+cleanstack g scaffold invoice -c billing number total:int 'due_on:date?' --inertia
+
+laravel migrate
+laravel db:seed             # membros de exemplo e o admin test@example.com / password
+laravel dev                 # servidor web, worker da fila e Vite
+```
+
+Entre em <http://localhost:8000/login> com `test@example.com` / `password` e abra
+<http://localhost:8000/invoices>.
+
+### Um projeto só de API
+
+Sem páginas, login por sessão nem Node ([ADR 0006](references/laravel-rust/docs/adr/0006-api-only-projects.pt-BR.md)):
+
+```shell
+cleanstack new loja-api --api && cd loja-api
+docker compose up -d
+laravel key:generate
+
+cleanstack g scaffold invoice -c billing number total:int 'due_on:date?'
+
+laravel migrate
+laravel db:seed
+cargo run                   # o servidor web; rode `cargo run -- queue:work` em outro terminal
+```
+
+Em outro terminal, gere um token para o admin do seed e chame a API com ele:
+
+```shell
+laravel user:token test@example.com
+curl http://localhost:8000/api/invoices -H "Authorization: Bearer <token>"
+```
+
+A documentação da API fica em <http://localhost:8000/docs> enquanto `APP_ENV=local`.
+
+### Comandos
+
+| Comando | O que faz |
+|---|---|
+| `cleanstack new <nome> [--api]` | Cria um projeto com a fundação e o contexto `identity` |
+| `cleanstack g scaffold <agregado> [campos] -c <contexto> [--inertia]` | O CRUD inteiro, do domínio até `/api`, e as páginas com `--inertia` |
+| `cleanstack g aggregate <agregado> [campos] -c <contexto>` | Só o núcleo: domínio, casos de uso, adaptadores e migration |
+| `cleanstack g resource <agregado> -c <contexto> [--inertia]` | As rotas `/api` de um agregado que já existe |
+| `cleanstack g context <contexto>` | Um bounded context ainda sem agregados |
+| `cleanstack g use-case <ação> -c <contexto> [--query]` | Um esqueleto de caso de uso |
+| `cleanstack g event <evento> -c <contexto> [--version N]` | Um evento de integração versionado |
+| `cleanstack g consumer <contexto> --on <contexto>.<evento>` | A reação de um contexto ao evento de outro |
+| `cleanstack sync` | Reescreve os registros depois que você cria, renomeia ou apaga arquivos à mão |
+| `cleanstack upgrade [--done]` | O que mudou desde o layout do projeto |
+| `cleanstack completions <shell>` | O script de autocompletar para bash, zsh, fish, elvish ou powershell |
+
+Os campos são `nome:tipo`: `string` (o padrão), `text`, `int`, `bool`, `date` ou `uuid`, e `?` para um
+opcional, entre aspas porque alguns shells expandem o caractere. Acrescente `--dry-run` a um gerador
+para listar as mudanças sem escrever, e `--help` a qualquer comando para ver as opções.
+
+### Saiba mais
 
 O [README](references/laravel-rust/README.pt-BR.md) da referência explica a arquitetura, e as
 [ADRs](references/laravel-rust/docs/adr) as decisões por trás dela; a

@@ -20,13 +20,88 @@ it.
 
 ## Getting started
 
+### Requirements
+
+- Rust 1.99 or later
+- Docker (each project brings a `compose.yaml`), or your own PostgreSQL and Redis
+- Node.js 24 and npm, only for full-stack projects
+- Optional: the [Laravel CLI](https://laravel.com/rust/docs/installation). Without it, replace
+  `laravel <command>` with `cargo run -- <command>`, and `laravel dev` with `npm run dev`.
+
+### Install the CLI
+
 ```shell
-cargo install --path cli                    # puts `cleanstack` on your PATH
-cleanstack new shop                         # a project with the foundation and the identity context
-cleanstack new shop-api --api               # or only an API: no pages, session login or Node (ADR 0006)
-cd shop
-cleanstack g scaffold invoice -c billing number total:int due_on:date? --inertia
+cargo install --git https://github.com/fernandomarca/cleanstack cleanstack
 ```
+
+From a clone of this repository, use `cargo install --path cli`. Add `--force` to reinstall.
+
+### A full-stack project
+
+Inertia + React pages, session login and the `/api` routes:
+
+```shell
+cleanstack new shop && cd shop
+docker compose up -d        # PostgreSQL on 5432, Redis on 6379
+laravel key:generate        # creates .env with a fresh APP_KEY
+npm install                 # before the generators: they format pages with the project's formatter
+
+cleanstack g scaffold invoice -c billing number total:int 'due_on:date?' --inertia
+
+laravel migrate
+laravel db:seed             # sample members and the admin test@example.com / password
+laravel dev                 # web server, queue worker and Vite
+```
+
+Sign in at <http://localhost:8000/login> with `test@example.com` / `password`, then open
+<http://localhost:8000/invoices>.
+
+### An API-only project
+
+No pages, session login or Node ([ADR 0006](references/laravel-rust/docs/adr/0006-api-only-projects.md)):
+
+```shell
+cleanstack new shop-api --api && cd shop-api
+docker compose up -d
+laravel key:generate
+
+cleanstack g scaffold invoice -c billing number total:int 'due_on:date?'
+
+laravel migrate
+laravel db:seed
+cargo run                   # the web server; run `cargo run -- queue:work` in another terminal
+```
+
+In another terminal, issue a token for the seeded admin and call the API with it:
+
+```shell
+laravel user:token test@example.com
+curl http://localhost:8000/api/invoices -H "Authorization: Bearer <token>"
+```
+
+The API's documentation is at <http://localhost:8000/docs> while `APP_ENV=local`.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `cleanstack new <name> [--api]` | Creates a project with the foundation and the `identity` context |
+| `cleanstack g scaffold <aggregate> [fields] -c <context> [--inertia]` | The whole CRUD, from the domain to `/api`, and its pages with `--inertia` |
+| `cleanstack g aggregate <aggregate> [fields] -c <context>` | Only the core: domain, use cases, adapters and migration |
+| `cleanstack g resource <aggregate> -c <context> [--inertia]` | The `/api` routes of an existing aggregate |
+| `cleanstack g context <context>` | A bounded context without aggregates yet |
+| `cleanstack g use-case <action> -c <context> [--query]` | A use case skeleton |
+| `cleanstack g event <event> -c <context> [--version N]` | A versioned integration event |
+| `cleanstack g consumer <context> --on <context>.<event>` | A context's reaction to another's event |
+| `cleanstack sync` | Rewrites the registries after you add, rename or remove files by hand |
+| `cleanstack upgrade [--done]` | What changed since the project's layout |
+| `cleanstack completions <shell>` | The completion script for bash, zsh, fish, elvish or powershell |
+
+Fields are `name:type`: `string` (the default), `text`, `int`, `bool`, `date` or `uuid`, and `?` for
+an optional one, in quotes because some shells expand it. Add `--dry-run` to a generator to list
+the changes without writing them, and `--help` to any command for its options.
+
+### Learn more
 
 The reference's [README](references/laravel-rust/README.md) explains the architecture, and its
 [ADRs](references/laravel-rust/docs/adr) the decisions behind it; [ADR 0004](references/laravel-rust/docs/adr/0004-project-cli.md)

@@ -40,7 +40,7 @@ Abra <http://localhost:8000/login> e entre com `test@example.com` / `password`. 
 ## Fazendo a aplicação crescer
 
 ```shell
-cleanstack g scaffold invoice -c billing number total:int due_on:date?  # o CRUD inteiro, do domínio até /api/invoices
+cleanstack g scaffold invoice -c billing number total:int 'due_on:date?'  # o CRUD inteiro, do domínio até /api/invoices
 <!-- cleanstack:web:start -->
 cleanstack g scaffold invoice -c billing number --inertia  # e também as páginas: listar, criar, editar, apagar
 <!-- cleanstack:web:end -->

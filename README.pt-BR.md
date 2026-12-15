@@ -35,8 +35,8 @@ específico dele.
 cargo install --git https://github.com/fernandomarca/cleanstack cleanstack
 ```
 
-A partir de um clone deste repositório, use `cargo install --path cli`. Para reinstalar, acrescente
-`--force`.
+Rode de novo para atualizar; o [histórico de versões](CHANGELOG.pt-BR.md) diz o que cada uma traz. A
+partir de um clone deste repositório, use `cargo install --path cli`.
 
 ### Um projeto full stack
 

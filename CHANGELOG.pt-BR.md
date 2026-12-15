@@ -1,0 +1,47 @@
+# Histórico de versões
+
+🇺🇸 [English version](CHANGELOG.md)
+
+O que muda para quem usa a CLI `cleanstack`. Para atualizar, rode de novo o comando de instalação:
+
+```shell
+cargo install --git https://github.com/fernandomarca/cleanstack cleanstack
+cleanstack --version
+```
+
+Para instalar uma versão específica, acrescente a tag dela, como `--tag v0.2.0`.
+
+## 0.2.0 — 2026-12-15
+
+Projetos criados com a 0.1.0 não precisam mudar nada: o layout do código gerado continua sendo o 2.
+
+### Novidades
+
+- **`cleanstack mcp`**: agentes de código, como o Claude Code, criam projetos e os fazem crescer por
+  ferramentas MCP. A `describe_project` também mostra a eles os contextos, agregados e eventos de um
+  projeto. Registre uma vez por computador:
+
+  ```shell
+  claude mcp add --scope user --transport stdio cleanstack -- cleanstack mcp
+  ```
+
+  O [README](README.pt-BR.md#agentes-de-código) cobre outros clientes, e a
+  [ADR 0007](references/laravel-rust/docs/adr/0007-mcp-server.pt-BR.md), a decisão.
+- **`cleanstack new .`** cria o projeto no diretório atual, se estiver vazio, com o nome dele.
+
+### Mudanças
+
+- O `cleanstack new <nome>` aceita um diretório que já existe, se estiver vazio. Um que tenha arquivos
+  continua sendo recusado.
+- O `cleanstack new` mostra o diretório que criou, em vez dos dois arquivos de registro.
+- A CLI tem cerca do dobro das dependências, por causa do servidor MCP, e demora mais para instalar. O
+  `cargo install` com `--no-default-features` deixa o servidor de fora.
+
+## 0.1.0 — 2026-12-15
+
+Primeira versão.
+
+- O `cleanstack new` cria projetos full stack (Inertia + React) ou, com `--api`, só de API.
+- O `cleanstack g` gera contextos, agregados, recursos `/api`, páginas, casos de uso, eventos de
+  integração e consumidores.
+- `cleanstack sync`, `cleanstack upgrade` e `cleanstack completions`.

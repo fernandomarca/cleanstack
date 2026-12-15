@@ -18,4 +18,5 @@ A monorepo: the `cleanstack` CLI and the reference applications it generates pro
 - API-only projects (`cleanstack new --api`, `references/laravel-rust/docs/adr/0006-api-only-projects.md`): files in the manifest's `[web]` section and code between `cleanstack:web` markers stay out of them; a marker may name a replacement in `cli/templates/laravel-rust/api/`.
 - MCP server (`cleanstack mcp`, `references/laravel-rust/docs/adr/0007-mcp-server.md`, Cargo feature `mcp`, on by default): commands live in `cli/src/actions.rs` and return an `Outcome`; nothing but `main.rs` may print to stdout, which carries the protocol. The argument structs serve both the command line and the tools.
 - Next planned step: organizing the core by context (`references/laravel-rust/docs/adr/0005-core-per-context.md`, proposed), planned for both stacks.
+- A change that CLI users notice goes into `CHANGELOG.md` and `CHANGELOG.pt-BR.md`; a release bumps `cli/Cargo.toml` and gets a `v<version>` tag.
 - Docs are bilingual (English and `.pt-BR.md`).

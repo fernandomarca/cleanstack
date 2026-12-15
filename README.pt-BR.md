@@ -32,7 +32,7 @@ específico dele.
 ### Instalar a CLI
 
 ```shell
-cargo install --git https://github.com/fernandomarca/cleanstack cleanstack
+cargo install cleanstack
 ```
 
 Rode de novo para atualizar; o [histórico de versões](CHANGELOG.pt-BR.md) diz o que cada uma traz. A

@@ -141,3 +141,6 @@ jobs:
 
             - name: End to end (new project and generators, against the reference)
               run: cargo test -- --ignored
+
+            - name: Package for crates.io, and create projects with the packaged CLI
+              run: ./package.sh

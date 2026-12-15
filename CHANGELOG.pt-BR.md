@@ -5,11 +5,11 @@
 O que muda para quem usa a CLI `cleanstack`. Para atualizar, rode de novo o comando de instalação:
 
 ```shell
-cargo install --git https://github.com/fernandomarca/cleanstack cleanstack
+cargo install cleanstack
 cleanstack --version
 ```
 
-Para instalar uma versão específica, acrescente a tag dela, como `--tag v0.2.0`.
+Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
 
 ## 0.2.0 — 2026-12-15
 
@@ -17,6 +17,8 @@ Projetos criados com a 0.1.0 não precisam mudar nada: o layout do código gerad
 
 ### Novidades
 
+- **No [crates.io](https://crates.io/crates/cleanstack)**: `cargo install cleanstack`. Se você instalou a 0.1.0
+  pelo GitHub, o mesmo comando a substitui.
 - **`cleanstack mcp`**: agentes de código, como o Claude Code, criam projetos e os fazem crescer por
   ferramentas MCP. A `describe_project` também mostra a eles os contextos, agregados e eventos de um
   projeto. Registre uma vez por computador:

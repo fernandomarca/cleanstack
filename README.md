@@ -31,7 +31,7 @@ it.
 ### Install the CLI
 
 ```shell
-cargo install --git https://github.com/fernandomarca/cleanstack cleanstack
+cargo install cleanstack
 ```
 
 Run it again to update; the [changelog](CHANGELOG.md) says what each version brings. From a clone of

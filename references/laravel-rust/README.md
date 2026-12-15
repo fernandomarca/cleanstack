@@ -37,6 +37,7 @@ Read more: [ADR 0001](docs/adr/0001-clean-architecture-core.md) (layers and thei
 [ADR 0003](docs/adr/0003-integration-between-contexts.md) (integration between contexts),
 [ADR 0005](docs/adr/0005-core-per-context.md) (when to organize the core by context instead),
 [ADR 0006](docs/adr/0006-api-only-projects.md) (API-only projects),
+[ADR 0007](docs/adr/0007-mcp-server.md) (the CLI for coding agents, over MCP),
 [context map](docs/context-map.md) and [glossary](docs/glossary.md).
 
 ## Architecture

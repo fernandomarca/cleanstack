@@ -16,26 +16,76 @@ recompila todos os contextos dos crates que a mudança toca.
 Com dois contextos, esse é o jeito mais claro de ensinar as camadas. Deixa de bastar quando o
 projeto tem muitos contextos, times donos deles ou contextos que podem virar serviços próprios.
 
-Um protótipo (2026-12-15) dividiu projetos de API gerados e comparou três layouts. Mediana de cinco
+### Os layouts comparados
+
+Com dois contextos, `billing` e `shipping`; uma pasta sem `[crate]` é um módulo:
+
+```
+Camadas (hoje)                  A: um crate por contexto
+
+shop/                 [crate]      shop/                     [crate]
+  core/                              contexts/
+    domain/           [crate]          billing/              [crate]
+      billing/                           domain/
+      shipping/                          application/
+      shared/                            infrastructure/
+    application/      [crate]          shipping/             [crate]
+      billing/                           ...
+      shipping/                      shared/               [3 crates]
+    infrastructure/   [crate]
+      billing/
+      shipping/
+      outbox, inbox...
+
+B: dois crates por contexto        C: um crate por camada e contexto
+
+shop/                 [crate]      shop/                     [crate]
+  contexts/                          contexts/
+    billing/                           billing/
+      core/           [crate]            domain/             [crate]
+        domain/                          application/        [crate]
+        application/                     infrastructure/     [crate]
+      infrastructure/ [crate]          shipping/
+    shipping/                            ...               [3 crates]
+      ...           [2 crates]       shared/               [3 crates]
+  shared/           [3 crates]
+```
+
+O compilador protege uma fronteira entre crates; uma fronteira entre módulos precisa de um teste:
+
+| Fronteira | Camadas | A | B | C |
+|---|---|---|---|---|
+| O domínio não usa o framework | compilador | teste | compilador | compilador |
+| O domínio não usa a aplicação | compilador | teste | teste | compilador |
+| Um contexto não usa outro | teste | compilador | compilador | compilador |
+| Crates com 7 contextos | 4 | 11 | 18 | 25 |
+
+Um protótipo (2026-12-15) dividiu projetos de API gerados em cada layout; todos os testes levados
+passaram, menos o do `tests/architecture.rs` que procura os contextos no lugar antigo. Testamos as três
+fronteiras da B, onde o compilador recusou o framework e o outro contexto, e o domínio da A, que
+conseguiu usar o framework; o resto da tabela decorre das dependências. Mediana de cinco
 recompilações, em segundos, depois de mudar o domínio de um contexto, numa máquina de 16 threads:
 
-| | Camadas (hoje) | Um crate por contexto | Um crate por camada e contexto |
-|---|---|---|---|
-| `cargo check`, 7 contextos | 2,6 | 1,5 | 1,6 |
-| Compilar a aplicação, 7 contextos | 4,6 | 3,6 | 3,5 |
-| Compilar os testes do núcleo, 7 contextos | 1,3 | 1,5 | 0,6 |
-| `cargo check`, 21 contextos | 6,3 | 2,9 | 2,9 |
-| Compilar a aplicação, 21 contextos | 11,2 | 6,3 | 6,2 |
-| Compilar os testes do núcleo, 21 contextos | 3,0 | 1,5 | 0,6 |
+| | Camadas | A | B | C |
+|---|---|---|---|---|
+| `cargo check`, 7 contextos | 2,7 | 1,5 | 1,5 | 1,6 |
+| Compilar a aplicação, 7 contextos | 4,7 | 3,3 | 3,3 | 3,5 |
+| Compilar os testes do núcleo, 7 contextos | 1,3 | 1,4 | 0,6 | 0,7 |
+| `cargo check`, 21 contextos | 6,3 | 2,8 | 2,8 | 2,9 |
+| Compilar a aplicação, 21 contextos | 10,3 | 5,9 | 6,0 | 6,3 |
+| Compilar os testes do núcleo, 21 contextos | 3,3 | 1,5 | 0,6 | 0,6 |
 
 Os layouts divididos compilam só os testes do contexto que mudou. Os 7 contextos somam 16 mil linhas
 de núcleo, e os 21, 46 mil. O ganho cresce com o projeto, e com poucos contextos é de cerca de um
-segundo.
+segundo. Ele tem um piso: o crate da aplicação depende de todos os contextos, então sempre recompila.
 
 ## Decisão
 
 Quando um projeto passar do layout por camadas, organizar o núcleo com **um crate por camada em
-cada contexto**:
+cada contexto** (C), ou com dois crates por contexto (B), que as medidas favorecem: compila tão
+rápido quanto, com um terço a menos de crates por contexto, e deixa uma fronteira para um teste. A
+escolha entre as duas fica para quando isto for retomado; o que segue descreve a C, e a B só junta os
+dois primeiros crates dela:
 
 ```
 shared/kernel            DomainRule, RuleKind (hoje core/domain/src/shared)
@@ -85,11 +135,8 @@ mantém os contextos separados; desde a 0.2.1 ele também enxerga imports agrupa
 
 - **Manter o layout por camadas:** certo para poucos contextos e para ensinar; a fronteira entre
   contextos continua sendo um teste.
-- **Um crate por contexto, com as camadas como módulos:** um terço dos crates e o mesmo ganho ao
-  compilar a aplicação. Mas o crate depende do framework por causa da infraestrutura, então o domínio
-  também pode usá-lo: no protótipo, um domínio que abria uma transação de banco compilou. Troca a
-  garantia do compilador entre camadas por uma entre contextos, deixa as camadas para um teste, e
-  testar o domínio de um contexto compila também os adaptadores dele.
-- **Dois crates por contexto**, um para domínio e aplicação e outro para a infraestrutura: mantém o
-  framework fora do núcleo pelo compilador, com um teste para a direção entre domínio e aplicação. Não
-  foi medido; vale comparar quando isto for retomado.
+- **Um crate por contexto, com as camadas como módulos (A):** o menor número de crates das três e o
+  mesmo ganho ao compilar a aplicação. Mas o crate depende do framework por causa da infraestrutura,
+  então o domínio também pode usá-lo: no protótipo, um domínio que abria uma transação de banco
+  compilou. Troca a garantia do compilador entre camadas por uma entre contextos, e testar o domínio
+  de um contexto compila também os adaptadores dele.

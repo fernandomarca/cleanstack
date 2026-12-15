@@ -16,26 +16,75 @@ context of the crates it touches.
 With two contexts this is the clearest way to teach the layers. It stops being enough when a project
 has many contexts, teams that own them, or contexts that may become services of their own.
 
-A prototype (2026-12-15) split generated API projects and compared three layouts. Median of five
-rebuilds, in seconds, after changing one context's domain, on a 16-thread machine:
+### The layouts compared
 
-| | Layers (today) | One crate per context | One crate per layer and context |
-|---|---|---|---|
-| `cargo check`, 7 contexts | 2.6 | 1.5 | 1.6 |
-| Application build, 7 contexts | 4.6 | 3.6 | 3.5 |
-| Core tests build, 7 contexts | 1.3 | 1.5 | 0.6 |
-| `cargo check`, 21 contexts | 6.3 | 2.9 | 2.9 |
-| Application build, 21 contexts | 11.2 | 6.3 | 6.2 |
-| Core tests build, 21 contexts | 3.0 | 1.5 | 0.6 |
+With two contexts, `billing` and `shipping`; a folder without `[crate]` is a module:
+
+```
+Layers (today)                A: one crate per context
+
+shop/                 [crate]      shop/                     [crate]
+  core/                              contexts/
+    domain/           [crate]          billing/              [crate]
+      billing/                           domain/
+      shipping/                          application/
+      shared/                            infrastructure/
+    application/      [crate]          shipping/             [crate]
+      billing/                           ...
+      shipping/                      shared/               [3 crates]
+    infrastructure/   [crate]
+      billing/
+      shipping/
+      outbox, inbox...
+
+B: two crates per context          C: one crate per layer and context
+
+shop/                 [crate]      shop/                     [crate]
+  contexts/                          contexts/
+    billing/                           billing/
+      core/           [crate]            domain/             [crate]
+        domain/                          application/        [crate]
+        application/                     infrastructure/     [crate]
+      infrastructure/ [crate]          shipping/
+    shipping/                            ...               [3 crates]
+      ...           [2 crates]       shared/               [3 crates]
+  shared/           [3 crates]
+```
+
+The compiler guards a boundary between crates; a boundary between modules needs a test:
+
+| Boundary | Layers | A | B | C |
+|---|---|---|---|---|
+| The domain does not use the framework | compiler | test | compiler | compiler |
+| The domain does not use the application | compiler | test | test | compiler |
+| A context does not use another | test | compiler | compiler | compiler |
+| Crates with 7 contexts | 4 | 11 | 18 | 25 |
+
+A prototype (2026-12-15) split generated API projects into each layout; every test carried over
+passed except the one in `tests/architecture.rs` that looks for the contexts in their old place. We
+tried B's three boundaries, where the compiler refused the framework and the other context, and the
+domain of A, which could use the framework; the rest of the table follows from the dependencies.
+Median of five rebuilds, in seconds, after changing one context's domain, on a 16-thread machine:
+
+| | Layers | A | B | C |
+|---|---|---|---|---|
+| `cargo check`, 7 contexts | 2.7 | 1.5 | 1.5 | 1.6 |
+| Application build, 7 contexts | 4.7 | 3.3 | 3.3 | 3.5 |
+| Core tests build, 7 contexts | 1.3 | 1.4 | 0.6 | 0.7 |
+| `cargo check`, 21 contexts | 6.3 | 2.8 | 2.8 | 2.9 |
+| Application build, 21 contexts | 10.3 | 5.9 | 6.0 | 6.3 |
+| Core tests build, 21 contexts | 3.3 | 1.5 | 0.6 | 0.6 |
 
 The split layouts build the tests of the changed context only. The 7 contexts hold 16 thousand lines
 of core, the 21 hold 46 thousand. The gain grows with the project, and with a few contexts it is about
-a second.
+a second. It has a floor: the application crate depends on every context, so it always rebuilds.
 
 ## Decision
 
 When a project outgrows the layout by layers, organize the core with **one crate per layer in each
-context**:
+context** (C), or with two crates per context (B), which the measurements favour: it builds as fast
+with a third fewer crates per context, and leaves one boundary to a test. Choose between them when
+this is taken up; what follows describes C, and B only joins its first two crates:
 
 ```
 shared/kernel            DomainRule, RuleKind (today core/domain/src/shared)
@@ -84,11 +133,8 @@ keeps the contexts apart; since 0.2.1 it also sees grouped imports.
 
 - **Keep the layout by layers:** right for few contexts and for teaching; the boundary between
   contexts stays a test.
-- **One crate per context, with the layers as modules:** a third of the crates and the same gain in
-  the application build. But the crate depends on the framework for its infrastructure, so the
-  domain can use it too: in the prototype, a domain that opened a database transaction compiled. It
-  trades the compiler's guarantee between layers for one between contexts, leaving layers to a test,
-  and testing a context's domain compiles its adapters too.
-- **Two crates per context**, one for domain and application and one for infrastructure: keeps the
-  framework out of the core by the compiler, with a test for the direction between domain and
-  application. Not measured; worth comparing when this is taken up.
+- **One crate per context, with the layers as modules (A):** the fewest crates of the three and the
+  same gain in the application build. But the crate depends on the framework for its infrastructure,
+  so the domain can use it too: in the prototype, a domain that opened a database transaction
+  compiled. It trades the compiler's guarantee between layers for one between contexts, and testing a
+  context's domain compiles its adapters too.

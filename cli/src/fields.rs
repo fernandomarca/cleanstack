@@ -87,6 +87,22 @@ pub struct Field {
     pub optional: bool,
 }
 
+#[cfg(feature = "mcp")]
+impl Field {
+    /// The field as `parse` takes it: `due_on:date?`.
+    pub fn argument(&self) -> String {
+        let kind = match self.kind {
+            Kind::String => "string",
+            Kind::Text => "text",
+            Kind::Int => "int",
+            Kind::Bool => "bool",
+            Kind::Date => "date",
+            Kind::Uuid => "uuid",
+        };
+        format!("{}:{kind}{}", self.name, if self.optional { "?" } else { "" })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fields(Vec<Field>);
 
@@ -200,7 +216,7 @@ impl Fields {
         Ok(())
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "mcp"))]
     pub fn iter(&self) -> impl Iterator<Item = &Field> {
         self.0.iter()
     }

@@ -1,6 +1,6 @@
 # ADR 0007 — Servir a CLI a agentes de código por MCP com `cleanstack mcp`
 
-- **Status:** proposta
+- **Status:** aceita
 - **Data:** 2026-12-15
 - 🇺🇸 [English version](0007-mcp-server.md)
 - Parte da [ADR 0004](0004-project-cli.pt-BR.md) e da [ADR 0006](0006-api-only-projects.pt-BR.md)

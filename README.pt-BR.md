@@ -87,7 +87,7 @@ A documentação da API fica em <http://localhost:8000/docs> enquanto `APP_ENV=l
 
 | Comando | O que faz |
 |---|---|
-| `cleanstack new <nome> [--api]` | Cria um projeto com a fundação e o contexto `identity` |
+| `cleanstack new <nome> [--api]` | Cria um projeto com a fundação e o contexto `identity`; `.` como nome usa o diretório atual, se estiver vazio |
 | `cleanstack g scaffold <agregado> [campos] -c <contexto> [--inertia]` | O CRUD inteiro, do domínio até `/api`, e as páginas com `--inertia` |
 | `cleanstack g aggregate <agregado> [campos] -c <contexto>` | Só o núcleo: domínio, casos de uso, adaptadores e migration |
 | `cleanstack g resource <agregado> -c <contexto> [--inertia]` | As rotas `/api` de um agregado que já existe |
@@ -97,11 +97,30 @@ A documentação da API fica em <http://localhost:8000/docs> enquanto `APP_ENV=l
 | `cleanstack g consumer <contexto> --on <contexto>.<evento>` | A reação de um contexto ao evento de outro |
 | `cleanstack sync` | Reescreve os registros depois que você cria, renomeia ou apaga arquivos à mão |
 | `cleanstack upgrade [--done]` | O que mudou desde o layout do projeto |
+| `cleanstack mcp` | Oferece estes comandos a agentes de código (veja abaixo) |
 | `cleanstack completions <shell>` | O script de autocompletar para bash, zsh, fish, elvish ou powershell |
 
 Os campos são `nome:tipo`: `string` (o padrão), `text`, `int`, `bool`, `date` ou `uuid`, e `?` para um
 opcional, entre aspas porque alguns shells expandem o caractere. Acrescente `--dry-run` a um gerador
 para listar as mudanças sem escrever, e `--help` a qualquer comando para ver as opções.
+
+### Agentes de código
+
+O `cleanstack mcp` dá aos agentes os comandos acima como ferramentas [MCP](https://modelcontextprotocol.io),
+mais a `describe_project`, que lista os contextos, agregados e eventos de um projeto
+([ADR 0007](references/laravel-rust/docs/adr/0007-mcp-server.pt-BR.md)). Registre uma vez, para todos
+os projetos do seu computador; no Claude Code:
+
+```shell
+claude mcp add --scope user --transport stdio cleanstack -- cleanstack mcp
+```
+
+Em outros clientes, registre um servidor stdio com o comando `cleanstack` e o argumento `mcp`. Depois
+peça, por exemplo, "crie um projeto loja com o cleanstack e adicione uma invoice com number e total em
+billing". As ferramentas só editam arquivos: migrations e testes o agente roda com as permissões dele.
+
+Para instalar a CLI sem o servidor e as dependências dele, acrescente `--no-default-features` ao
+`cargo install`.
 
 ### Saiba mais
 

@@ -1,9 +1,11 @@
-//! `cleanstack new`: writes the project template assembled by `build.rs` into a new directory, full
+//! `cleanstack new`: writes the project template assembled by `build.rs` into a new or empty directory, full
 //! stack or, with `--api`, without the web (ADR 0006).
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+
+use crate::actions::Outcome;
 
 mod template {
     include!(concat!(env!("OUT_DIR"), "/template.rs"));
@@ -15,19 +17,31 @@ const REFERENCE_TITLE: &str = "Laravel Rust Clean";
 const WEB_START: &str = "cleanstack:web:start";
 const WEB_END: &str = "cleanstack:web:end";
 
-pub fn project(name: Option<String>, api: bool) -> Result<(), String> {
-    let name = crate::prompt::project_name(name, is_package_name)?;
-    let name = name.as_str();
+/// The name that stands for the directory the command runs in.
+pub const HERE: &str = ".";
+/// What version control, editors and agents leave in a directory before it holds a project. The
+/// template writes none of them.
+const LEFT_BY_TOOLS: [&str; 7] = [".DS_Store", ".claude", ".git", ".idea", ".mcp.json", ".vscode", ".zed"];
+
+/// Creates the project `name` inside `parent`, or in `parent` itself, named after it, when `name`
+/// is `.`. A directory that exists must be empty, so nothing is overwritten.
+pub fn project(parent: &Path, name: &str, api: bool) -> Result<Outcome, String> {
+    let here = name == HERE;
+    let root = &if here {
+        fs::canonicalize(parent.join(HERE)).map_err(|error| format!("{}: {error}", parent.display()))?
+    } else {
+        parent.join(name)
+    };
+    let directory = root.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name = if here { directory.as_str() } else { name };
     if !is_package_name(name) {
+        let source = if here { "this directory's name, " } else { "the name " };
         return Err(format!(
-            "the name `{name}` must start with a lowercase letter and hold only lowercase letters, digits, `-` and `_`"
+            "{source}`{name}`{} must start with a lowercase letter and hold only lowercase letters, digits, `-` and `_`",
+            if here { ", names the project, so it" } else { "" }
         ));
     }
-
-    let root = Path::new(name);
-    if root.exists() {
-        return Err(format!("`{name}` already exists; choose another name or remove it"));
-    }
+    check_vacant(root, name)?;
 
     let title = title(name);
     for (file, contents) in template::FILES {
@@ -58,7 +72,7 @@ pub fn project(name: Option<String>, api: bool) -> Result<(), String> {
     // The registries list what this project holds, so they are written for it, not copied...
     let mut plan = crate::plan::Plan::new(root.to_path_buf());
     crate::sync::sync(&mut plan)?;
-    plan.apply()?;
+    let mut warnings = plan.apply()?;
 
     // Skipped code may drop a dependency of the project's own crates: refresh only their entries,
     // keeping every other version, so `--locked` builds (the Dockerfile) work from the start...
@@ -69,22 +83,25 @@ pub fn project(name: Option<String>, api: bool) -> Result<(), String> {
         let succeeded = Command::new("cargo")
             .args(args)
             .current_dir(root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
             .status()
             .is_ok_and(|status| status.success());
         if !succeeded {
-            eprintln!(
-                "warning: `cargo {}` did not run; run it in `{name}` before committing",
+            warnings.push(format!(
+                "`cargo {}` did not run; run it in `{name}` before committing",
                 args.join(" ")
-            );
+            ));
         }
     }
 
-    if api {
-        println!(
+    let enter = if here { String::new() } else { format!("cd {name}\n  ") };
+    let version = if root.join(".git").exists() { "" } else { "git init\n  " };
+    let next_steps = if api {
+        format!(
             "Created `{name}`, an API without a frontend, with the foundation and the `identity` context.\n\n\
              Next steps:\n  \
-             cd {name}\n  \
-             git init\n  \
+             {enter}{version}\
              docker compose up -d && laravel key:generate\n  \
              laravel migrate && laravel db:seed\n  \
              cargo run                  (the web server; `cargo run -- queue:work` in another terminal)\n  \
@@ -92,24 +109,51 @@ pub fn project(name: Option<String>, api: bool) -> Result<(), String> {
              Without the Laravel CLI, run `cargo run -- <command>` in place of `laravel <command>`.\n\
              The API's documentation is at http://localhost:8000/docs while APP_ENV=local.\n\n\
              Grow it with `cleanstack g context <context>` and `cleanstack g scaffold <aggregate> -c <context>`."
-        );
-        return Ok(());
-    }
-
-    println!(
-        "Created `{name}` with the foundation and the `identity` context.\n\n\
+        )
+    } else {
+        format!(
+            "Created `{name}` with the foundation and the `identity` context.\n\n\
          Next steps:\n  \
-         cd {name}\n  \
-         git init\n  \
+         {enter}{version}\
          docker compose up -d && laravel key:generate && npm install\n  \
          laravel migrate && laravel db:seed && laravel dev\n\n\
          Without the Laravel CLI, run `cargo run -- <command>` in place of `laravel <command>`.\n\n\
          Grow it with `cleanstack g context <context>` and `cleanstack g aggregate <aggregate> -c <context>`.\n\
          Run `npm install` first: the generators format the pages they write with the project's own\n\
          formatter, and without it `npm run check` fails until you run `npm run check:fix`."
-    );
+        )
+    };
 
-    Ok(())
+    Ok(Outcome {
+        root: root.clone(),
+        created: vec![if here { "./".to_owned() } else { format!("{name}/") }],
+        updated: Vec::new(),
+        warnings,
+        next_steps,
+        dry_run: false,
+    })
+}
+
+/// Refuses a directory that holds anything a person wrote.
+fn check_vacant(root: &Path, name: &str) -> Result<(), String> {
+    if !root.exists() {
+        return Ok(());
+    }
+
+    let mut found: Vec<String> = fs::read_dir(root)
+        .map_err(|error| format!("`{name}` already exists and is not a directory to create a project in: {error}"))?
+        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<_, _>>()
+        .map_err(|error| format!("{name}: {error}"))?;
+    found.retain(|entry| !LEFT_BY_TOOLS.contains(&entry.as_str()));
+    found.sort();
+
+    match found.first() {
+        None => Ok(()),
+        Some(first) => Err(format!(
+            "`{name}` already exists and is not empty (it holds `{first}`); choose another name or an empty directory"
+        )),
+    }
 }
 
 /// Keeps the code between web markers in a full-stack project, without the markers; an API project
@@ -148,7 +192,7 @@ fn marker<'a>(line: &'a str, token: &str) -> Option<&'a str> {
     (!before.ends_with('`')).then_some(rest)
 }
 
-fn is_package_name(name: &str) -> bool {
+pub fn is_package_name(name: &str) -> bool {
     name.starts_with(|character: char| character.is_ascii_lowercase())
         && name
             .chars()

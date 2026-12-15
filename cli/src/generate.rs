@@ -46,9 +46,15 @@ const COMPOSITION_QUERY: &str = include_str!("../templates/laravel-rust/composit
 const CORE_CRATES: [&str; 3] = ["domain", "application", "infrastructure"];
 
 /// Where an aggregate's events go.
-#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+#[cfg_attr(
+    feature = "mcp",
+    derive(serde::Deserialize, schemars::JsonSchema),
+    serde(rename_all = "snake_case")
+)]
 pub enum Events {
     /// A versioned integration event in the transactional outbox, delivered after the commit.
+    #[default]
     Outbox,
     /// Nowhere yet (`DiscardEvents`); switch the composition to an outbox publisher later.
     None,

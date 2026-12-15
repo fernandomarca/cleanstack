@@ -133,6 +133,9 @@ jobs:
             - name: Lint
               run: cargo clippy --all-targets -- -D warnings
 
+            - name: Lint without the MCP server
+              run: cargo clippy --all-targets --no-default-features -- -D warnings
+
             - name: Test
               run: cargo test
 

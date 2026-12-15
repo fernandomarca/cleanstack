@@ -42,8 +42,8 @@ pub fn of(root: &Path) -> Result<Option<u32>, String> {
 }
 
 /// Refuses to generate into a project built on a framework this CLI does not know, or whose layout
-/// differs from the one it generates.
-pub fn check(root: &Path) -> Result<(), String> {
+/// differs from the one it generates. Returns a warning when the layout is unknown.
+pub fn check(root: &Path) -> Result<Option<String>, String> {
     let contents = fs::read_to_string(root.join(FILE)).unwrap_or_default();
     if let Some(framework) = value(&contents, "framework") {
         let framework = framework.trim_matches('"');
@@ -62,11 +62,8 @@ pub fn check(root: &Path) -> Result<(), String> {
         Some(layout) if layout > CURRENT => Err(format!(
             "this project has layout {layout}, newer than this cleanstack's ({CURRENT}); update cleanstack"
         )),
-        Some(_) => Ok(()),
-        None => {
-            eprintln!("warning: no {FILE}; generating layout {CURRENT}");
-            Ok(())
-        }
+        Some(_) => Ok(None),
+        None => Ok(Some(format!("no {FILE}; generating layout {CURRENT}"))),
     }
 }
 

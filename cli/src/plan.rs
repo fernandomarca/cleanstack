@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 pub struct Plan {
     root: PathBuf,
@@ -185,39 +185,33 @@ impl Plan {
         names.into_iter().collect()
     }
 
-    /// Prints what `apply` would do, without writing.
-    pub fn preview(&self) {
-        if self.changes.is_empty() {
-            println!("  nothing to change");
-        }
+    /// The files this plan creates and the ones it changes.
+    pub fn files_changed(&self) -> (Vec<String>, Vec<String>) {
+        let (created, updated): (Vec<_>, Vec<_>) = self.changes.iter().partition(|(_, change)| change.created);
+        let names = |changes: Vec<(&String, &Change)>| changes.into_iter().map(|(file, _)| file.clone()).collect();
 
-        for (file, change) in &self.changes {
-            let verb = if change.created { "would create" } else { "would update" };
-            println!("  {verb}  {file}");
-        }
+        (names(created), names(updated))
     }
 
-    /// Writes every change, then formats the Rust files it wrote.
-    pub fn apply(&self) -> Result<(), String> {
+    /// Writes every change, then formats the files it wrote; returns warnings.
+    pub fn apply(&self) -> Result<Vec<String>, String> {
         for (file, change) in &self.changes {
             let path = self.root.join(file);
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent).map_err(|error| format!("{file}: {error}"))?;
             }
             fs::write(&path, &change.contents).map_err(|error| format!("{file}: {error}"))?;
-
-            let verb = if change.created { "created" } else { "updated" };
-            println!("  {verb}  {file}");
         }
 
+        let mut warnings = Vec::new();
         if !self.format() {
-            eprintln!("warning: rustfmt was not available; run `cargo fmt --all` before committing");
+            warnings.push("rustfmt was not available; run `cargo fmt --all` before committing".to_owned());
         }
         if !self.format_pages() {
-            eprintln!("warning: could not format the pages; run `npm install` and `npm run check:fix`");
+            warnings.push("could not format the pages; run `npm install` and `npm run check:fix`".to_owned());
         }
 
-        Ok(())
+        Ok(warnings)
     }
 
     fn update(&mut self, file: &str, contents: String) {
@@ -242,7 +236,8 @@ impl Plan {
             .arg("fmt")
             .args(&pages)
             .current_dir(&self.root)
-            .stdout(std::process::Stdio::null())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
             .status()
             .is_ok_and(|status| status.success())
     }
@@ -258,6 +253,8 @@ impl Plan {
             .args(["--edition", "2024"])
             .args(&files)
             .current_dir(&self.root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
             .status()
             .is_ok_and(|status| status.success())
     }

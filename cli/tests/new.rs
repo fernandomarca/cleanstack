@@ -183,14 +183,66 @@ fn an_api_project_leaves_the_web_out() {
 }
 
 #[test]
-fn an_existing_directory_is_never_overwritten() {
+fn a_directory_with_files_is_never_overwritten() {
     let parent = tempfile::tempdir().unwrap();
-    fs::create_dir(parent.path().join("shop")).unwrap();
+    let shop = parent.path().join("shop");
+    fs::create_dir(&shop).unwrap();
+    fs::write(shop.join("README.md"), "mine").unwrap();
 
-    let output = cleanstack(parent.path(), &["new", "shop"]);
+    for (directory, name) in [(parent.path(), "shop"), (&*shop, ".")] {
+        let output = cleanstack(directory, &["new", name]);
+
+        assert!(!output.status.success());
+        assert!(
+            stderr(&output).contains("`shop` already exists and is not empty (it holds `README.md`)"),
+            "{}",
+            stderr(&output)
+        );
+        assert_eq!(files(&shop), [shop.join("README.md")]);
+        assert_eq!(fs::read_to_string(shop.join("README.md")).unwrap(), "mine");
+    }
+}
+
+#[test]
+fn an_empty_directory_takes_the_project_from_inside_or_outside() {
+    let parent = tempfile::tempdir().unwrap();
+    let (shop, other) = (parent.path().join("shop"), parent.path().join("other"));
+    fs::create_dir_all(shop.join(".git")).unwrap();
+    fs::create_dir(&other).unwrap();
+
+    let here = cleanstack(&shop, &["new", "."]);
+    assert!(here.status.success(), "{}", stderr(&here));
+    assert!(
+        fs::read_to_string(shop.join("Cargo.toml"))
+            .unwrap()
+            .contains("name = \"shop\"")
+    );
+    assert!(!shop.join("shop").exists());
+    let steps = String::from_utf8_lossy(&here.stdout).into_owned();
+    assert!(!steps.contains("cd shop") && !steps.contains("git init"), "{steps}");
+
+    let outside = cleanstack(parent.path(), &["new", "other", "--api"]);
+    assert!(outside.status.success(), "{}", stderr(&outside));
+    assert!(other.join("Cargo.toml").is_file());
+    let steps = String::from_utf8_lossy(&outside.stdout).into_owned();
+    assert!(steps.contains("cd other\n  git init\n"), "{steps}");
+}
+
+#[test]
+fn the_current_directory_must_have_a_package_name() {
+    let parent = tempfile::tempdir().unwrap();
+    let directory = parent.path().join("My Shop");
+    fs::create_dir(&directory).unwrap();
+
+    let output = cleanstack(&directory, &["new", "."]);
 
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("already exists"));
+    assert!(
+        stderr(&output).contains("this directory's name, `My Shop`"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(files(&directory).is_empty());
 }
 
 #[test]

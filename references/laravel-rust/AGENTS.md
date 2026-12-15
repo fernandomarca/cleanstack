@@ -48,6 +48,7 @@ A full-stack Laravel for Rust boilerplate (Inertia + React + TypeScript + Tailwi
 - Install `cleanstack` from the repository root with `cargo install --path cli`; create a project with `cleanstack new <name>`; its end-to-end tests (need PostgreSQL), from `cli/`: `cargo test -- --ignored`
 - Code added to shared files for the `sales` example must sit between skip marker comments (see `cli/templates/laravel-rust/template.manifest`), or the CLI build fails.
 <!-- cleanstack:skip:end -->
+- With the `cleanstack` MCP server registered (`cleanstack mcp`), call its `describe_project` before generating, and use its tools in place of the `cleanstack g` commands.
 - Deliver pending outbox messages: `laravel outbox:relay` (scheduled every minute); resend set-aside ones: `laravel outbox:retry [--id <uuid>]`; delete old delivered ones: `laravel outbox:prune [--days 7]` (scheduled daily)
 - Build the container image: `docker build .` (one image; the command picks the process)
 <!-- cleanstack:web:start -->

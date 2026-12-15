@@ -49,6 +49,11 @@ mostly `tokio` and `schemars`.
 
    Every tool that writes into a project takes `dry_run`. Read-only tools say so in their
    annotations, so a client may run them without asking.
+
+   `describe_project` reads the source as text, so it works on a project that does not compile. An
+   aggregate is a struct `X` beside its `XId`, which also finds the ones written by hand (`User`).
+   Without an `XDetails` struct, its `fields` are `null` and its file is given to be read; domain
+   files with no aggregate are listed apart, so nothing is left out silently.
 3. **The same rules as the command line.** Tools call the same functions: they never overwrite a
    file, refuse an older layout, and refuse pages in an API-only project. A refusal is a tool
    error with the message a person would read. Calls run one at a time.
@@ -57,9 +62,11 @@ mostly `tokio` and `schemars`.
    project as the command line does.
 5. **No shell.** Migrations, tests, `npm` and `upgrade --done` are not tools: results name them as
    next steps, and the agent runs them with its own permissions.
-6. **New projects are ready.** `cleanstack new` writes an `.mcp.json` that starts `cleanstack mcp`,
-   in both stacks. Claude Code asks for approval the first time. Other clients, and projects that
-   already exist, register the same command; the README shows how.
+6. **Registered once per computer**, not per project:
+   `claude mcp add --scope user --transport stdio cleanstack -- cleanstack mcp`, or the same command
+   in another client. That is what lets an agent create a project in an empty directory, and it
+   covers projects that already exist. `cleanstack new` adds no `.mcp.json`; a team that wants one
+   registers with `--scope project`.
 7. **A default Cargo feature, `mcp`**, holds the server and its dependencies:
    `cargo install --no-default-features` builds the CLI without them.
 8. **Tested over the protocol.** A test starts `cleanstack mcp`, performs the handshake, lists the
@@ -74,16 +81,19 @@ mostly `tokio` and `schemars`.
 - The default build has about twice the dependencies and takes longer to install.
 - Every new generator option has to reach both the command line and its tool; a test compares the
   two lists.
-- `describe_project` reads the source by the CLI's own conventions, so code written by hand in
-  another shape may be missing from it. It says so in its description.
-- The `.mcp.json` expects `cleanstack` on the `PATH`; without it, the client reports that the
-  server failed to start and everything else keeps working.
+- `describe_project` follows naming conventions: an aggregate without an `XId` in its file is only
+  listed as a file to read.
+- Registered for the whole computer, the tools are also offered in projects cleanstack did not
+  create, where they answer that there is no cleanstack project and change nothing.
 - Nothing changes in generated code, so `layout` is not bumped.
 
 ## Alternatives considered
 
 - **Only documentation (`AGENTS.md` or a skill):** free, and it stays for agents with a shell, but
   it gives neither the project's contents nor typed results.
+- **An `.mcp.json` in every new project:** no registration for whoever clones it, but it exists only
+  after the project does, so no agent could create one, and it adds a file for people who use no
+  agent.
 - **A `--json` flag on every command:** typed output without new dependencies, but no discovery and
   no clients without a shell. It becomes easy to add after step 1, if someone asks.
 - **A separate `cleanstack-mcp` crate:** keeps the CLI small, but adds a second install and two

@@ -49,6 +49,11 @@ por causa do `tokio` e do `schemars`.
 
    Toda ferramenta que escreve num projeto aceita `dry_run`. As que só leem dizem isso nas anotações,
    então o cliente pode rodá-las sem perguntar.
+
+   O `describe_project` lê o código como texto, então funciona num projeto que não compila. Um
+   agregado é uma struct `X` ao lado do seu `XId`, o que também acha os escritos à mão (`User`). Sem
+   uma struct `XDetails`, os `fields` vêm como `null` e o arquivo é indicado para leitura; arquivos do
+   domínio sem agregado são listados à parte, então nada fica de fora em silêncio.
 3. **As mesmas regras da linha de comando.** As ferramentas chamam as mesmas funções: nunca
    sobrescrevem um arquivo, recusam um layout antigo e recusam páginas num projeto só de API. Uma
    recusa é um erro da ferramenta, com a mensagem que uma pessoa leria. As chamadas rodam uma por vez.
@@ -57,9 +62,11 @@ por causa do `tokio` e do `schemars`.
    projeto como a linha de comando faz.
 5. **Sem shell.** Migrations, testes, `npm` e `upgrade --done` não são ferramentas: os resultados os
    citam como próximos passos, e o agente os roda com as permissões dele.
-6. **Projetos novos já vêm prontos.** O `cleanstack new` escreve um `.mcp.json` que inicia o
-   `cleanstack mcp`, nas duas stacks. O Claude Code pede aprovação na primeira vez. Outros clientes, e
-   projetos que já existem, registram o mesmo comando; o README mostra como.
+6. **Registrado uma vez por computador**, não por projeto:
+   `claude mcp add --scope user --transport stdio cleanstack -- cleanstack mcp`, ou o mesmo comando em
+   outro cliente. É isso que permite a um agente criar um projeto numa pasta vazia, e vale para os
+   projetos que já existem. O `cleanstack new` não cria `.mcp.json`; uma equipe que queira um registra
+   com `--scope project`.
 7. **Uma feature padrão do Cargo, `mcp`**, guarda o servidor e as dependências dele:
    `cargo install --no-default-features` compila a CLI sem eles.
 8. **Testado pelo protocolo.** Um teste inicia o `cleanstack mcp`, faz o handshake, lista as
@@ -74,16 +81,19 @@ por causa do `tokio` e do `schemars`.
 - A compilação padrão tem cerca do dobro das dependências e demora mais para instalar.
 - Toda opção nova de um gerador precisa chegar à linha de comando e à ferramenta; um teste compara as
   duas listas.
-- O `describe_project` lê o código pelas convenções da CLI, então código escrito à mão em outro formato
-  pode ficar de fora. A descrição da ferramenta avisa isso.
-- O `.mcp.json` espera o `cleanstack` no `PATH`; sem ele, o cliente avisa que o servidor não iniciou, e
-  todo o resto continua funcionando.
+- O `describe_project` segue convenções de nome: um agregado sem o `XId` no mesmo arquivo só aparece
+  como um arquivo a ler.
+- Registradas para o computador todo, as ferramentas também aparecem em projetos que o cleanstack não
+  criou, onde respondem que não há um projeto cleanstack e não mudam nada.
 - Nada muda no código gerado, então o `layout` não sobe.
 
 ## Alternativas consideradas
 
 - **Só documentação (`AGENTS.md` ou uma skill):** não custa nada e continua valendo para agentes com
   terminal, mas não dá o conteúdo do projeto nem resultados tipados.
+- **Um `.mcp.json` em todo projeto novo:** quem clona não precisa registrar nada, mas ele só existe
+  depois do projeto, então nenhum agente conseguiria criar um, e é um arquivo a mais para quem não usa
+  agentes.
 - **Uma flag `--json` em cada comando:** saída tipada sem dependências novas, mas sem descoberta e sem
   clientes sem terminal. Fica fácil de acrescentar depois do passo 1, se alguém pedir.
 - **Um crate separado, `cleanstack-mcp`:** mantém a CLI pequena, mas cria uma segunda instalação e duas

@@ -38,7 +38,7 @@ enum Command {
         /// The project's name, such as `shop` or `shop-api`; also its directory. Asked for when
         /// left out in a terminal.
         name: Option<String>,
-        /// Only an API: no pages, session login or frontend toolchain (ADR 0006).
+        /// Only an API: no pages, session login or frontend toolchain.
         #[arg(long)]
         api: bool,
     },

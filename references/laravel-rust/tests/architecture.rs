@@ -151,6 +151,98 @@ fn contexts() -> Vec<String> {
         .collect()
 }
 
+/// The first name after the root of a core crate in every path of `source`, grouped imports
+/// included: `shared` and `identity` in `use domain::{shared::RuleKind, identity::User}`. A glob of
+/// a whole crate gives `*`.
+fn modules_reached(source: &str) -> BTreeSet<&str> {
+    let mut reached = BTreeSet::new();
+
+    for root in [
+        "crate::",
+        "domain::",
+        "application::",
+        "infrastructure::",
+        "super::super::",
+    ] {
+        for (start, _) in source.match_indices(root) {
+            let before = &source[..start];
+            let before = before.strip_suffix("::").unwrap_or(before);
+            if before.ends_with(|character: char| character.is_alphanumeric() || character == '_') {
+                continue;
+            }
+
+            let path = source[start + root.len()..].trim_start_matches("super::");
+            match path.strip_prefix('{') {
+                Some(group) => reached.extend(group_entries(group).into_iter().map(first_name)),
+                None => {
+                    reached.insert(first_name(path));
+                }
+            }
+        }
+    }
+
+    reached
+}
+
+/// The entries of an import group, from after its `{`, without splitting the groups inside it.
+fn group_entries(group: &str) -> Vec<&str> {
+    let mut entries = Vec::new();
+    let (mut depth, mut start) = (0, 0);
+
+    for (index, character) in group.char_indices() {
+        match character {
+            '{' => depth += 1,
+            '}' if depth == 0 => {
+                entries.push(&group[start..index]);
+                break;
+            }
+            '}' => depth -= 1,
+            ',' if depth == 0 => {
+                entries.push(&group[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+
+    entries
+}
+
+fn first_name(path: &str) -> &str {
+    let path = path.trim_start();
+    if path.starts_with('*') {
+        return "*";
+    }
+    path.split(|character: char| !character.is_alphanumeric() && character != '_')
+        .next()
+        .unwrap_or_default()
+}
+
+#[test]
+fn every_way_to_reach_another_context_is_seen() {
+    for source in [
+        "use domain::identity::User;",
+        "use domain::identity;",
+        "use domain::{identity::User, shared::RuleKind};",
+        "use domain::{\n    shared::{DomainRule, RuleKind},\n    identity::{Email, User},\n};",
+        "use crate::{Actor, identity::GetUser};",
+        "use super::super::identity::GetUser;",
+        "let user = ::infrastructure::identity::UserModel::first();",
+    ] {
+        assert!(modules_reached(source).contains("identity"), "missed in `{source}`");
+    }
+    assert!(modules_reached("use domain::*;").contains("*"));
+
+    for source in [
+        "use laravel::domain::identity::User;",
+        "use domain::shared::{identity, RuleKind};",
+        "use super::identity::Local;",
+        "// follows `identity.user_removed`",
+    ] {
+        assert!(!modules_reached(source).contains("identity"), "wrong in `{source}`");
+    }
+}
+
 #[test]
 fn bounded_contexts_never_import_each_other() {
     let contexts = contexts();
@@ -167,18 +259,21 @@ fn bounded_contexts_never_import_each_other() {
                 continue;
             }
 
-            for other in contexts.iter().filter(|other| *other != context) {
-                for file in rust_files(&dir) {
-                    let source = fs::read_to_string(&file).unwrap();
-                    let imports_other = [
-                        format!("::{other}::"),
-                        format!("crate::{other}"),
-                        format!("{other}::{{"),
-                    ]
-                    .iter()
-                    .any(|pattern| source.contains(pattern.as_str()));
+            for file in rust_files(&dir) {
+                let source = fs::read_to_string(&file).unwrap();
+                let reached = modules_reached(&source);
 
-                    assert!(!imports_other, "{} reaches into the `{other}` context", file.display());
+                assert!(
+                    !reached.contains("*"),
+                    "{} imports a whole core crate, every context included",
+                    file.display()
+                );
+                for other in contexts.iter().filter(|other| *other != context) {
+                    assert!(
+                        !reached.contains(other.as_str()),
+                        "{} reaches into the `{other}` context",
+                        file.display()
+                    );
                 }
             }
         }

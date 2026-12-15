@@ -11,7 +11,14 @@ cleanstack --version
 
 Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
 
-## Ainda não publicado
+## 0.2.1 — 2026-12-15
+
+### Correções
+
+- Nos projetos novos, o teste que mantém os contextos separados (`tests/architecture.rs`) também enxerga
+  imports agrupados. Antes, ele deixava passar `use domain::{identity::User, shared::RuleKind}` em outro
+  contexto. Num projeto que você já tem, troque esse arquivo pelo [atual](https://github.com/fernandomarca/cleanstack/blob/main/references/laravel-rust/tests/architecture.rs),
+  mantendo as verificações que você tiver acrescentado, e rode `cargo test --test architecture`.
 
 ### Mudanças
 

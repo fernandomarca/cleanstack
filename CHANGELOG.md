@@ -11,7 +11,14 @@ cleanstack --version
 
 To install a given version, add it, such as `--version 0.2.0`.
 
-## Unreleased
+## 0.2.1 — 2026-12-15
+
+### Fixed
+
+- In new projects, the test that keeps contexts apart (`tests/architecture.rs`) also sees grouped imports.
+  Before, it let `use domain::{identity::User, shared::RuleKind}` through in another context. In a project
+  you already have, replace that file with [the current one](https://github.com/fernandomarca/cleanstack/blob/main/references/laravel-rust/tests/architecture.rs),
+  keeping any check you added to it, and run `cargo test --test architecture`.
 
 ### Changed
 

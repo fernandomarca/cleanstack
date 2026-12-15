@@ -39,6 +39,15 @@ Abra <http://localhost:8000/login> e entre com `test@example.com` / `password`. 
 
 ## Fazendo a aplicação crescer
 
+A CLI [cleanstack](https://crates.io/crates/cleanstack) gera o código. Instale uma vez por
+computador:
+
+```shell
+cargo install cleanstack
+```
+
+Depois, dentro do projeto:
+
 ```shell
 cleanstack g scaffold invoice -c billing number total:int 'due_on:date?'  # o CRUD inteiro, do domínio até /api/invoices
 <!-- cleanstack:web:start -->
@@ -52,6 +61,9 @@ cleanstack g event invoice_paid -c billing          # um evento de integração 
 cleanstack g consumer shipping --on billing.invoice_paid  # shipping reage a ele, uma vez por mensagem
 cleanstack upgrade                                  # o que mudou desde o layout deste projeto (cleanstack.toml)
 ```
+
+Agentes de código podem usar os mesmos comandos como ferramentas MCP; no Claude Code, registre com
+`claude mcp add --scope user --transport stdio cleanstack -- cleanstack mcp`.
 
 Os campos são `nome:tipo`: `string` (o padrão), `text`, `int`, `bool`, `date` ou `uuid`, e `?` para
 um opcional.

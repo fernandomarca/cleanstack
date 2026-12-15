@@ -39,6 +39,15 @@ Open <http://localhost:8000/login> and sign in with `test@example.com` / `passwo
 
 ## Growing the application
 
+The [cleanstack](https://crates.io/crates/cleanstack) CLI generates the code. Install it once per
+computer:
+
+```shell
+cargo install cleanstack
+```
+
+Then, inside the project:
+
 ```shell
 cleanstack g scaffold invoice -c billing number total:int 'due_on:date?'  # the whole CRUD, from the domain to /api/invoices
 <!-- cleanstack:web:start -->
@@ -52,6 +61,9 @@ cleanstack g event invoice_paid -c billing          # a versioned integration ev
 cleanstack g consumer shipping --on billing.invoice_paid  # shipping reacts to it, once per message
 cleanstack upgrade                                  # what changed since this project's layout (cleanstack.toml)
 ```
+
+Coding agents can use the same commands as MCP tools; in Claude Code, register them with
+`claude mcp add --scope user --transport stdio cleanstack -- cleanstack mcp`.
 
 Fields are `name:type`: `string` (the default), `text`, `int`, `bool`, `date` or `uuid`, and `?`
 for an optional one.

@@ -165,7 +165,7 @@ O `cleanstack new` cria um projeto nesta arquitetura com toda a fundação e o c
 do exemplo `sales`:
 
 ```shell
-cargo install --path ../../cli   # uma vez; coloca o `cleanstack` no PATH
+cargo install cleanstack          # uma vez; coloca o `cleanstack` no PATH
 cleanstack new loja               # depois siga os "Next steps"
 cleanstack new loja-api --api     # só uma API: sem páginas, login por sessão nem Node
 ```
@@ -182,7 +182,7 @@ A CLI `cleanstack`, em [`cli/`](../../cli), gera código nesta arquitetura ([ADR
 Ela só edita arquivos, então roda na hora, mesmo quando o projeto não compila:
 
 ```shell
-cargo install --path ../../cli                         # uma vez; coloca o `cleanstack` no PATH
+cargo install cleanstack                                # uma vez; coloca o `cleanstack` no PATH
 cleanstack g scaffold invoice -c billing number total:int 'due_on:date?'  # o CRUD inteiro, do domínio até /api/invoices
 cleanstack g scaffold invoice -c billing number --inertia  # e também as páginas: listar, criar, editar, apagar
 cleanstack g scaffold invoice -c billing --dry-run      # lista as mudanças sem escrever

@@ -80,9 +80,8 @@ piece at a time (`nest generate module|resource|...`).
    build script assembles it into the binary and fails when the example's vocabulary would leak;
    `cleanstack new` then refreshes the project's own `Cargo.lock` entries offline and formats the code.
    A published crate has no repository around it, so it carries the assembled template in
-   `cli/template.bundle`, written before packaging by
-   `CLEANSTACK_BUNDLE=$PWD/cli/template.bundle cargo build -p cleanstack`; `cargo install --git` builds from the
-   repository and needs no bundle.
+   `cli/template.bundle`, which `cli/package.sh` writes before packaging; `cargo install --git` builds
+   from the repository and needs no bundle.
 
 9. **CRUD by default.** `cleanstack g aggregate` gives an aggregate its whole CRUD (create, get, list,
    update and delete use cases, writes checked against `expected_version`, a shared in-memory fake),

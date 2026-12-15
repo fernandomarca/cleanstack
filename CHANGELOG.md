@@ -11,6 +11,12 @@ cleanstack --version
 
 To install a given version, add it, such as `--version 0.2.0`.
 
+## Unreleased
+
+### Changed
+
+- The README of new projects says how to install the CLI and how to register it with coding agents.
+
 ## 0.2.0 — 2026-12-15
 
 Projects created with 0.1.0 need no change: the layout of the generated code is still 2.

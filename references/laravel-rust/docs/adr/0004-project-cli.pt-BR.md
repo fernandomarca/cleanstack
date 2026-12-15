@@ -83,9 +83,8 @@ crescer uma peça por vez (`nest generate module|resource|...`).
    mais `cli/templates/laravel-rust/project/`. O build script da CLI monta o template dentro do binário e falha
    se o vocabulário do exemplo vazar; o `cleanstack new` depois atualiza offline as entradas do próprio
    projeto no `Cargo.lock` e formata o código. Um crate publicado não tem o repositório em volta,
-   então leva o template montado em `cli/template.bundle`, escrito antes do empacotamento por
-   `CLEANSTACK_BUNDLE=$PWD/cli/template.bundle cargo build -p cleanstack`; o `cargo install --git` compila a partir
-   do repositório e dispensa o bundle.
+   então leva o template montado em `cli/template.bundle`, que o `cli/package.sh` escreve antes do
+   empacotamento; o `cargo install --git` compila a partir do repositório e dispensa o bundle.
 
 9. **CRUD por padrão.** O `cleanstack g aggregate` dá ao agregado o CRUD inteiro (casos de uso de criar,
    consultar, listar, atualizar e remover, escritas conferidas contra o `expected_version`, um fake em

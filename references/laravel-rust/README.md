@@ -165,7 +165,7 @@ Guard tests worth knowing:
 context, and none of the `sales` example:
 
 ```shell
-cargo install --path ../../cli   # once; puts `cleanstack` on your PATH
+cargo install cleanstack          # once; puts `cleanstack` on your PATH
 cleanstack new shop               # then follow its "Next steps"
 cleanstack new shop-api --api     # only an API: no pages, session login or Node
 ```
@@ -183,7 +183,7 @@ The `cleanstack` CLI in [`cli/`](../../cli) generates code in this architecture 
 It only edits files, so it runs instantly, even when the project does not compile:
 
 ```shell
-cargo install --path ../../cli                         # once; puts `cleanstack` on your PATH
+cargo install cleanstack                                # once; puts `cleanstack` on your PATH
 cleanstack g scaffold invoice -c billing number total:int 'due_on:date?'  # the whole CRUD, from the domain to /api/invoices
 cleanstack g scaffold invoice -c billing number --inertia  # also its pages: list, create, edit, delete
 cleanstack g scaffold invoice -c billing --dry-run      # list the changes without writing

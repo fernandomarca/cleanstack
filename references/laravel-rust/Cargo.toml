@@ -17,7 +17,7 @@ members = [".", "core/domain", "core/application", "core/infrastructure"]
 application = { path = "core/application" }
 domain = { path = "core/domain" }
 infrastructure = { path = "core/infrastructure" }
-laravel-rust = { version = "0.3", default-features = false, features = [
+laravel-rust = { version = "0.4", default-features = false, features = [
     "database-postgres",
     # cleanstack:web:start
     "inertia",

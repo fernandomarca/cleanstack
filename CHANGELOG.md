@@ -19,7 +19,7 @@ keep working with the generators of this version: the layout of the generated co
 
 ### Changed
 
-- New projects start on [laravel-rust 0.4.0](https://github.com/laravel/rust-framework/blob/0.x/docs/upgrade.md).
+- New projects start on [laravel-rust 0.4.0](https://github.com/laravel/rust-framework/blob/v0.4.0/docs/upgrade.md).
 
 ### Moving a project to laravel-rust 0.4.0
 
@@ -38,7 +38,7 @@ People who ticked "remember me" sign in again when their session expires: the ol
 expiration date, and 0.4.0 checks it.
 
 If your own code uses ULIDs, `load_where` on a model, `TypesenseEngine { .. }` or the other changes of the
-release, follow the [official upgrade guide](https://github.com/laravel/rust-framework/blob/0.x/docs/upgrade.md).
+release, follow the [official upgrade guide](https://github.com/laravel/rust-framework/blob/v0.4.0/docs/upgrade.md).
 
 ## 0.2.1 — 2026-12-15
 

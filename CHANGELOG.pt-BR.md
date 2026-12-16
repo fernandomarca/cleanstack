@@ -19,7 +19,7 @@ sendo o 2, então `cleanstack g` os aceita. Passar para a 0.4.0 fica a seu crit�
 
 ### Mudanças
 
-- Os projetos novos começam no [laravel-rust 0.4.0](https://github.com/laravel/rust-framework/blob/0.x/docs/upgrade.md).
+- Os projetos novos começam no [laravel-rust 0.4.0](https://github.com/laravel/rust-framework/blob/v0.4.0/docs/upgrade.md).
 
 ### Como levar um projeto ao laravel-rust 0.4.0
 
@@ -37,7 +37,7 @@ Quem marcou "lembrar de mim" precisa entrar de novo quando a sessão expirar: os
 data de expiração, e a 0.4.0 a verifica.
 
 Se o seu código usa ULID, `load_where` num modelo, `TypesenseEngine { .. }` ou as demais mudanças da
-versão, siga o [guia oficial de atualização](https://github.com/laravel/rust-framework/blob/0.x/docs/upgrade.md).
+versão, siga o [guia oficial de atualização](https://github.com/laravel/rust-framework/blob/v0.4.0/docs/upgrade.md).
 
 ## 0.2.1 — 2026-12-15
 

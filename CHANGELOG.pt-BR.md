@@ -11,6 +11,34 @@ cleanstack --version
 
 Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
 
+## Não lançado
+
+Os projetos novos usam o laravel-rust 0.4.0. Os projetos criados com a 0.2.1 ou anterior, que estão no
+laravel-rust 0.3, continuam funcionando com os geradores desta versão: o layout do código gerado continua
+sendo o 2, então `cleanstack g` os aceita. Passar para a 0.4.0 fica a seu critério e exige os passos abaixo.
+
+### Mudanças
+
+- Os projetos novos começam no [laravel-rust 0.4.0](https://github.com/laravel/rust-framework/blob/0.x/docs/upgrade.md).
+
+### Como levar um projeto ao laravel-rust 0.4.0
+
+1. No `Cargo.toml` da raiz do projeto, troque o requisito de `laravel-rust` de `"0.3"` para `"0.4"`.
+   Só o `cargo update` não passa da 0.3 para a 0.4.
+2. Rode `cargo update -p laravel-rust`.
+3. Nos atributos `#[validate]`, passe um array a `one_of`, mesmo com um único valor: `one_of("admin", "member")`
+   vira `one_of(["admin", "member"])`, e `one_of("draft")` vira `one_of(["draft"])`. Num projeto criado pela
+   CLI, eles estão em `src/http/handlers/api/identity/users/handlers.rs`.
+4. Em `src/http/guards.rs`, `RequestGuard::user` passa a receber `request: &mut Request` em vez de
+   `request: &Request`. O guia oficial de atualização não cita essa mudança, e sem ela o projeto não compila.
+5. Rode `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace`.
+
+Quem marcou "lembrar de mim" precisa entrar de novo quando a sessão expirar: os cookies antigos não têm
+data de expiração, e a 0.4.0 a verifica.
+
+Se o seu código usa ULID, `load_where` num modelo, `TypesenseEngine { .. }` ou as demais mudanças da
+versão, siga o [guia oficial de atualização](https://github.com/laravel/rust-framework/blob/0.x/docs/upgrade.md).
+
 ## 0.2.1 — 2026-12-15
 
 ### Correções

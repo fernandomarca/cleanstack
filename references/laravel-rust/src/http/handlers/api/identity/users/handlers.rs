@@ -206,7 +206,7 @@ pub struct NewUser {
     #[schema(value_type = String, format = Password)]
     pub password_confirmation: Option<Password>,
     /// `admin` or `member` (the default).
-    #[validate(one_of("admin", "member"))]
+    #[validate(one_of(["admin", "member"]))]
     pub role: Option<String>,
 }
 
@@ -234,7 +234,7 @@ pub struct ChangedUser {
     #[schema(format = Email, max_length = 255)]
     pub email: String,
     /// `admin` or `member`.
-    #[validate(required, one_of("admin", "member"))]
+    #[validate(required, one_of(["admin", "member"]))]
     pub role: String,
     /// The version the client last saw; omit to skip the check.
     pub expected_version: Option<u64>,

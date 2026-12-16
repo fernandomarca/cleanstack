@@ -11,6 +11,35 @@ cleanstack --version
 
 To install a given version, add it, such as `--version 0.2.0`.
 
+## Unreleased
+
+New projects use laravel-rust 0.4.0. Projects created with 0.2.1 or earlier, which are on laravel-rust 0.3,
+keep working with the generators of this version: the layout of the generated code is still 2, so
+`cleanstack g` accepts them. Moving to 0.4.0 is up to you, and takes the steps below.
+
+### Changed
+
+- New projects start on [laravel-rust 0.4.0](https://github.com/laravel/rust-framework/blob/v0.4.0/docs/upgrade.md).
+
+### Moving a project to laravel-rust 0.4.0
+
+1. In the `Cargo.toml` at the root of the project, change the `laravel-rust` requirement from `"0.3"`
+   to `"0.4"`. `cargo update` alone does not cross from 0.3 to 0.4.
+2. Run `cargo update -p laravel-rust`.
+3. In `#[validate]` attributes, give `one_of` an array, even for a single value: `one_of("admin", "member")`
+   becomes `one_of(["admin", "member"])`, and `one_of("draft")` becomes `one_of(["draft"])`. In a project
+   created by the CLI, they are in `src/http/handlers/api/identity/users/handlers.rs`.
+4. In `src/http/guards.rs`, `RequestGuard::user` now takes `request: &mut Request` instead of
+   `request: &Request`. The official upgrade guide does not mention this change, and without it the
+   project does not compile.
+5. Run `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`.
+
+People who ticked "remember me" sign in again when their session expires: the old cookies carry no
+expiration date, and 0.4.0 checks it.
+
+If your own code uses ULIDs, `load_where` on a model, `TypesenseEngine { .. }` or the other changes of the
+release, follow the [official upgrade guide](https://github.com/laravel/rust-framework/blob/v0.4.0/docs/upgrade.md).
+
 ## 0.2.1 — 2026-12-15
 
 ### Fixed

@@ -349,3 +349,36 @@ async fn the_edit_form_refuses_a_stale_version_and_members(app: Application) {
         .await
         .assert_forbidden();
 }
+
+#[laravel::test]
+async fn the_api_refuses_a_role_other_than_admin_or_member(app: Application) {
+    let admin = admin().await;
+    let jane = create!(UserModel::factory() { name: "Jane Doe", email: "jane@example.com" })
+        .await
+        .unwrap();
+
+    app.post("/api/users")
+        .acting_as(&admin)
+        .json(json!({
+            "name": "John Smith",
+            "email": "john@example.com",
+            "password": "a-secure-password-123",
+            "password_confirmation": "a-secure-password-123",
+            "role": "owner",
+        }))
+        .await
+        .assert_invalid(&["role"]);
+    app.assert_database_missing("users", json!({ "email": "john@example.com" }))
+        .await;
+
+    app.put(format!("/api/users/{}", jane.id))
+        .acting_as(&admin)
+        .json(changes("Jane Smith", "jane.smith@example.com", "owner", Some(1)))
+        .await
+        .assert_invalid(&["role"]);
+    app.assert_database_has(
+        "users",
+        json!({ "id": jane.id, "name": "Jane Doe", "email": "jane@example.com", "role": "member", "version": 1 }),
+    )
+    .await;
+}

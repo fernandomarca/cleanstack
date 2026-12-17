@@ -11,7 +11,7 @@ cleanstack --version
 
 To install a given version, add it, such as `--version 0.2.0`.
 
-## Unreleased
+## 0.3.0 — 2026-12-16
 
 New projects use laravel-rust 0.4.0. Projects created with 0.2.1 or earlier, which are on laravel-rust 0.3,
 keep working with the generators of this version: the layout of the generated code is still 2, so

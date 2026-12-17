@@ -21,7 +21,7 @@ const PER_PAGE: u64 = 15;
 pub struct NewOrder {
     /// `BRL`, `EUR` or `USD`.
     #[transform(uppercase)]
-    #[validate(required, one_of("BRL", "EUR", "USD"))]
+    #[validate(required, one_of(["BRL", "EUR", "USD"]))]
     pub currency: String,
 }
 

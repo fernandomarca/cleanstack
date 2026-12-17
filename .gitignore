@@ -3,3 +3,5 @@ node_modules/
 .env
 .DS_Store
 /cli/template.bundle
+/.claude/
+/.specify/

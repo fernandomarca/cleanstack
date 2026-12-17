@@ -37,6 +37,19 @@ cargo install cleanstack
 Run it again to update; the [changelog](CHANGELOG.md) says what each version brings. From a clone of
 this repository, use `cargo install --path cli`.
 
+### Framework versions
+
+cleanstack has its own version numbers: they follow changes to the CLI, not to a framework. This is the
+framework version that new projects start on:
+
+| cleanstack | Laravel for Rust (`laravel-rust`) |
+|---|---|
+| 0.3.0 | 0.4 |
+| 0.1.0 to 0.2.1 | 0.3 |
+
+Updating the CLI does not change the projects you already have, and its generators keep working in those
+on `laravel-rust` 0.3. To move one to 0.4, follow the steps in the [changelog](CHANGELOG.md#moving-a-project-to-laravel-rust-040).
+
 ### A full-stack project
 
 Inertia + React pages, session login and the `/api` routes:

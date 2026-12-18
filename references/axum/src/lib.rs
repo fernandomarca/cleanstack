@@ -1,29 +1,74 @@
-//! The Axum foundation (ADR 0008, phase 1): configuration, the SeaORM connection, a health
-//! endpoint and the OpenAPI documentation. The bounded contexts arrive in phase 2; until then
-//! this crate is the edge they will plug into, and nothing here depends on a context.
+//! The Axum edge (ADR 0008): configuration, the database connection, and the HTTP API
+//! over the core — `core/domain` and `core/application`, identical to the Laravel for
+//! Rust reference's, with their SeaORM adapters in `core/infrastructure`. Handlers are
+//! thin: an `Authenticated` extractor resolves the bearer token to an `Actor`,
+//! `Validated` checks the input, a use case from the composition root
+//! (`src/use_cases/`) decides, and its output is serialized. The contract — routes,
+//! statuses, error JSON, pagination, correlation id, OpenAPI at `/docs` — matches the
+//! reference's, so clients cannot tell the frameworks apart. SeaORM types stay in the
+//! infrastructure crate: the edge holds its `Database` handle and builds adapters
+//! from it. The same binary runs the console (`src/console/`): migrations, seeding,
+//! the queue worker and the scheduler are subcommands, as in the reference.
 
 pub mod config;
+pub mod console;
+pub mod http;
+pub mod routes;
+#[path = "../database/seeders/mod.rs"]
+pub mod seeders;
+pub mod use_cases;
 
-use axum::extract::State;
-use axum::routing::get;
-use axum::{Json, Router};
-use sea_orm::{Database, DatabaseConnection};
-use serde::Serialize;
-use utoipa::{OpenApi, ToSchema};
-use utoipa_swagger_ui::SwaggerUi;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::http::StatusCode;
+use axum::middleware::{from_fn, from_fn_with_state};
+use infrastructure::queue::Queue;
+use infrastructure::shared::Database;
 
 use crate::config::Config;
+use crate::http::errors::HttpError;
+use crate::http::guards::TokenLockout;
+use crate::http::middleware;
 
-/// What every handler may reach. Contexts add their use cases here as they are generated.
+/// What every handler may reach: the configuration, the database and the queue
+/// when they are configured, and the token lockout's in-process count.
 #[derive(Clone)]
 pub struct AppState {
-    /// The SeaORM connection, when `DATABASE_URL` is configured and reachable at startup.
-    pub db: Option<DatabaseConnection>,
+    pub config: Config,
+    /// The database, when `DATABASE_URL` is configured and reachable at startup.
+    pub db: Option<Database>,
+    /// The job queue requests dispatch to, when it connected at startup. Without
+    /// one, outbox events wait for the scheduler's relay instead of dispatching
+    /// their own; nothing is lost, delivery is just slower.
+    pub queue: Option<Queue>,
+    /// Failed token attempts, counted in this process (see `http::guards`).
+    pub lockout: Arc<TokenLockout>,
 }
 
 impl AppState {
-    /// Connects to the database when one is configured. A configured but unreachable database
-    /// is reported, not fatal: the health endpoint says so, which is what an operator needs.
+    pub fn new(config: Config, db: Option<Database>) -> Self {
+        Self {
+            config,
+            db,
+            queue: None,
+            lockout: Arc::new(TokenLockout::default()),
+        }
+    }
+
+    /// The same state dispatching to `queue`: how tests hand the edge a memory queue
+    /// and assert on what a request dispatched.
+    pub fn with_queue(mut self, queue: Queue) -> Self {
+        self.queue = Some(queue);
+        self
+    }
+
+    /// Connects to the database and the queue when they are configured. A configured
+    /// but unreachable database is reported, not fatal: health says so and the
+    /// `/api` routes that need it answer `503`, which is what an operator needs
+    /// while fixing the connection. An unreachable queue is the same shape: writes
+    /// still record their outbox events, and the scheduler's relay delivers them
+    /// until Redis is back.
     pub async fn connect(config: &Config) -> Self {
         let db = match &config.database_url {
             None => None,
@@ -35,49 +80,47 @@ impl AppState {
                 }
             },
         };
-        Self { db }
+        let queue = match config.queue().await {
+            Ok(queue) => Some(queue),
+            Err(error) => {
+                tracing::warn!(%error, "the queue is unreachable; outbox delivery waits for the scheduler");
+                None
+            }
+        };
+        Self {
+            queue,
+            ..Self::new(config.clone(), db)
+        }
+    }
+
+    /// The database a route needs, or the `503` that says none is configured.
+    pub fn require_db(&self) -> Result<&Database, HttpError> {
+        self.db.as_ref().ok_or_else(HttpError::database_unavailable)
     }
 }
 
-/// The whole HTTP edge: `/api` routes and the documentation at `/docs`.
+/// The whole HTTP edge: `/api`, the documentation at `/docs` on a developer's machine,
+/// correlation ids and CORS around both, and JSON for the routes that do not exist.
 pub fn router(state: AppState) -> Router {
-    Router::new()
-        .route("/api/health", get(health))
-        .merge(SwaggerUi::new("/docs").url("/api/openapi.json", ApiDoc::openapi()))
-        .with_state(state)
-}
+    let docs = state.config.is_local();
+    let app = Router::new()
+        .nest("/api", routes::api::routes())
+        .with_state(state.clone());
+    let app = if docs { app.merge(routes::docs::routes()) } else { app };
 
-#[derive(OpenApi)]
-#[openapi(
-    paths(health),
-    components(schemas(Health)),
-    info(title = "Axum Clean API", version = "0.1.0")
-)]
-struct ApiDoc;
-
-/// Whether the application and its database answer.
-#[derive(Serialize, ToSchema)]
-struct Health {
-    /// Always `ok` when the application answers at all.
-    status: &'static str,
-    /// `connected`, `unavailable` or `not configured`.
-    database: &'static str,
-}
-
-#[utoipa::path(
-    get,
-    path = "/api/health",
-    operation_id = "health.show",
-    tag = "health",
-    responses((status = 200, description = "The application answers", body = Health))
-)]
-async fn health(State(state): State<AppState>) -> Json<Health> {
-    let database = match &state.db {
-        None => "not configured",
-        Some(db) => match db.ping().await {
-            Ok(()) => "connected",
-            Err(_) => "unavailable",
-        },
-    };
-    Json(Health { status: "ok", database })
+    app.fallback(|| async {
+        HttpError::Message {
+            status: StatusCode::NOT_FOUND,
+            message: "Not Found".to_owned(),
+        }
+    })
+    .method_not_allowed_fallback(|| async {
+        HttpError::Message {
+            status: StatusCode::METHOD_NOT_ALLOWED,
+            message: "Method Not Allowed".to_owned(),
+        }
+    })
+    .layer(from_fn_with_state(state, middleware::queue))
+    .layer(from_fn(middleware::cors))
+    .layer(from_fn(middleware::correlation_id))
 }

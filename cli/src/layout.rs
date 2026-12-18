@@ -11,6 +11,41 @@ pub const CURRENT: u32 = 2;
 /// The frameworks this CLI generates for; a project records its own in `framework`.
 pub const FRAMEWORKS: [&str; 2] = ["laravel-rust", "axum"];
 
+/// The framework a project is built on (ADR 0008): the generators and `sync` dispatch on it,
+/// sharing the core and differing in the infrastructure and HTTP edge they write.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Framework {
+    #[default]
+    LaravelRust,
+    Axum,
+}
+
+impl Framework {
+    /// The framework recorded in the project's `cleanstack.toml`; a project that records
+    /// none predates the second framework and is a Laravel for Rust project. An unknown
+    /// recorded framework is refused by [`check`] before anything is generated.
+    pub fn of(root: &Path) -> Self {
+        match framework(root).as_deref() {
+            Some("axum") => Self::Axum,
+            _ => Self::LaravelRust,
+        }
+    }
+
+    /// Its name as `cleanstack.toml` and `--framework` spell it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::LaravelRust => "laravel-rust",
+            Self::Axum => "axum",
+        }
+    }
+
+    /// Whether its pages exist yet: Inertia is phase 3 of ADR 0008 on Axum, and an
+    /// API-only project has none on either framework (ADR 0006).
+    pub fn has_pages(self, root: &Path) -> bool {
+        self == Self::LaravelRust && !is_api(root)
+    }
+}
+
 const FILE: &str = "cleanstack.toml";
 
 /// What changed in each layout, and what an older project does by hand to reach it.

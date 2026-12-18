@@ -1,0 +1,12 @@
+use crate::outbox::OutboxMessage;
+use crate::shared::Result;
+
+/// Turns this context's stored events into jobs. Match on
+/// `(message.event_type, message.event_version)` and read each payload with `message.read()`,
+/// then dispatch through `crate::queue` — inside the relay's transaction, so a queue that
+/// refuses the job fails the delivery and the relay retries the message.
+pub(crate) async fn deliver(message: &OutboxMessage) -> Result<()> {
+    tracing::info!(event = message.event_type, aggregate = %message.aggregate_id, "{{context}} event delivered");
+
+    Ok(())
+}

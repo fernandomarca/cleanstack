@@ -241,6 +241,7 @@ impl Fields {
         let rendered = names.render(template);
         let rendered = section(&rendered, "strings", self.strings().next().is_some());
         let rendered = section(&rendered, "required", self.required().next().is_some());
+        let rendered = section(&rendered, "dates", self.has_dates());
 
         let mut rendered = rendered;
         for (placeholder, code) in self.snippets(names) {
@@ -345,6 +346,72 @@ impl Fields {
             ),
             ("columns", self.0.iter().map(column).collect()),
             ("input_fields", self.0.iter().map(input_field).collect()),
+            // The Axum/SeaORM spellings of the same fields (ADR 0008): the entity, its
+            // writes, its migration and the validated HTTP input.
+            ("entity_fields", self.0.iter().map(entity_field).collect()),
+            (
+                "active_model_values",
+                self.0
+                    .iter()
+                    .map(|field| {
+                        format!(
+                            "            {}: Set({}),\n",
+                            field.name,
+                            entity_value(field, &names.aggregate)
+                        )
+                    })
+                    .collect(),
+            ),
+            (
+                "update_columns",
+                self.0
+                    .iter()
+                    .map(|field| {
+                        format!(
+                            "            .col_expr(entity::Column::{}, Expr::value({}))\n",
+                            field.pascal,
+                            column_value(field, &names.aggregate)
+                        )
+                    })
+                    .collect(),
+            ),
+            (
+                "details_from_model_axum",
+                self.details(names, |field| match (field.kind, field.optional) {
+                    (Kind::String, _) => parsed(names, field, "model"),
+                    (Kind::Text, _) => format!("model.{}.clone()", field.name),
+                    (Kind::Date, false) => format!("from_date(model.{})", field.name),
+                    (Kind::Date, true) => format!("model.{}.map(from_date)", field.name),
+                    _ => format!("model.{}", field.name),
+                }),
+            ),
+            (
+                "output_from_model_axum",
+                self.values(|field| match (field.kind, field.optional) {
+                    (Kind::String | Kind::Text, _) => format!("model.{}.clone()", field.name),
+                    (Kind::Date, false) => format!("from_date(model.{})", field.name),
+                    (Kind::Date, true) => format!("model.{}.map(from_date)", field.name),
+                    _ => format!("model.{}", field.name),
+                }),
+            ),
+            ("migration_columns", self.0.iter().map(migration_column).collect()),
+            ("axum_input_fields", self.0.iter().map(axum_input_field).collect()),
+            (
+                "command_from_axum_input",
+                self.values(|field| {
+                    if field.optional || field.kind == Kind::Bool {
+                        format!("self.{}", field.name)
+                    } else {
+                        format!("self.{}.expect(\"validated as required\")", field.name)
+                    }
+                }),
+            ),
+            (
+                "trim_fields",
+                self.strings()
+                    .map(|field| format!("        trim(&mut self.{});\n", field.name))
+                    .collect(),
+            ),
             (
                 "command_from_input",
                 self.values(|field| format!("self.{}", field.name)),
@@ -840,6 +907,140 @@ fn input_field(field: &Field) -> String {
         date_schema(field),
         field.name,
         plain_type(field, "laravel::time::civil::Date")
+    )
+}
+
+/// A SeaORM entity field: the column type each kind is stored as, nullable when optional.
+/// Dates are the entity prelude's `Date` (chrono's `NaiveDate`).
+fn entity_field(field: &Field) -> String {
+    let (column_type, ty) = match field.kind {
+        Kind::String => (Some("String(StringLen::N(255))"), "String"),
+        Kind::Text => (Some("Text"), "String"),
+        Kind::Int => (None, "i64"),
+        Kind::Bool => (None, "bool"),
+        Kind::Date => (Some("Date"), "Date"),
+        Kind::Uuid => (None, "Uuid"),
+    };
+    let attribute = match (column_type, field.optional) {
+        (Some(column_type), true) => format!("#[sea_orm(column_type = \"{column_type}\", nullable)]\n        "),
+        (Some(column_type), false) => format!("#[sea_orm(column_type = \"{column_type}\")]\n        "),
+        (None, true) => "#[sea_orm(nullable)]\n        ".to_owned(),
+        (None, false) => String::new(),
+    };
+
+    format!(
+        "        {attribute}pub {}: {},\n",
+        field.name,
+        wrap(field, ty.to_owned())
+    )
+}
+
+/// The field's value for an `ActiveModel` insert: owned, with dates converted to chrono's.
+fn entity_value(field: &Field, aggregate: &str) -> String {
+    match (field.kind, field.optional) {
+        (Kind::Date, false) => format!("to_date({aggregate}.{}())", field.name),
+        (Kind::Date, true) => format!("{aggregate}.{}().map(to_date)", field.name),
+        _ => from_aggregate(field, aggregate, true),
+    }
+}
+
+/// The field's value for an `update_many` column expression: borrowed where the column
+/// takes a reference, with dates converted to chrono's.
+fn column_value(field: &Field, aggregate: &str) -> String {
+    match (field.kind, field.optional) {
+        (Kind::Date, false) => format!("to_date({aggregate}.{}())", field.name),
+        (Kind::Date, true) => format!("{aggregate}.{}().map(to_date)", field.name),
+        _ => from_aggregate(field, aggregate, false),
+    }
+}
+
+/// A `sea-orm-migration` schema column for the field.
+fn migration_column(field: &Field) -> String {
+    let helper = match (field.kind, field.optional) {
+        (Kind::String, false) => format!("string_len(\"{}\", 255)", field.name),
+        (Kind::String, true) => format!("string_len_null(\"{}\", 255)", field.name),
+        (Kind::Text, false) => format!("text(\"{}\")", field.name),
+        (Kind::Text, true) => format!("text_null(\"{}\")", field.name),
+        (Kind::Int, false) => format!("big_integer(\"{}\")", field.name),
+        (Kind::Int, true) => format!("big_integer_null(\"{}\")", field.name),
+        (Kind::Bool, false) => format!("boolean(\"{}\")", field.name),
+        (Kind::Bool, true) => format!("boolean_null(\"{}\")", field.name),
+        (Kind::Date, false) => format!("date(\"{}\")", field.name),
+        (Kind::Date, true) => format!("date_null(\"{}\")", field.name),
+        (Kind::Uuid, false) => format!("uuid(\"{}\")", field.name),
+        (Kind::Uuid, true) => format!("uuid_null(\"{}\")", field.name),
+    };
+
+    format!("                    .col({helper})\n")
+}
+
+/// An Axum input field: a required field is an `Option` the `validator` rules require, so a
+/// missing one is a `422` naming it; a checkbox-like `bool` defaults to `false`, as in the
+/// Laravel for Rust input.
+fn axum_input_field(field: &Field) -> String {
+    let (doc, rules, ty, schema) = match (field.kind, field.optional) {
+        (Kind::String, false) => (
+            "1 to 255 characters; surrounding spaces are dropped.",
+            "required, length(min = 1, max = 255)",
+            "Option<String>",
+            "#[schema(value_type = String, max_length = 255, required = true)]\n    ",
+        ),
+        (Kind::String, true) => (
+            "Up to 255 characters; surrounding spaces are dropped.",
+            "length(max = 255)",
+            "Option<String>",
+            "",
+        ),
+        (Kind::Text, false) => (
+            "",
+            "required, length(min = 1)",
+            "Option<String>",
+            "#[schema(value_type = String, required = true)]\n    ",
+        ),
+        (Kind::Text, true) => ("", "skip", "Option<String>", ""),
+        (Kind::Int, false) => (
+            "",
+            "required",
+            "Option<i64>",
+            "#[schema(value_type = i64, required = true)]\n    ",
+        ),
+        (Kind::Int, true) => ("", "skip", "Option<i64>", ""),
+        (Kind::Bool, false) => ("Unchecked when left out.", "skip", "bool", ""),
+        (Kind::Bool, true) => ("", "skip", "Option<bool>", ""),
+        (Kind::Date, false) => (
+            "A calendar date, such as `2026-01-31`.",
+            "required",
+            "Option<jiff::civil::Date>",
+            "#[schema(value_type = String, format = Date, required = true)]\n    ",
+        ),
+        (Kind::Date, true) => (
+            "A calendar date, such as `2026-01-31`.",
+            "skip",
+            "Option<jiff::civil::Date>",
+            "#[schema(value_type = Option<String>, format = Date)]\n    ",
+        ),
+        (Kind::Uuid, false) => (
+            "",
+            "required",
+            "Option<Uuid>",
+            "#[schema(value_type = Uuid, required = true)]\n    ",
+        ),
+        (Kind::Uuid, true) => ("", "skip", "Option<Uuid>", ""),
+    };
+    let doc = if doc.is_empty() {
+        String::new()
+    } else {
+        format!("    /// {doc}\n")
+    };
+    let default = if field.kind == Kind::Bool && !field.optional {
+        "    #[serde(default)]\n"
+    } else {
+        ""
+    };
+
+    format!(
+        "{doc}    #[validate({rules})]\n{default}    {schema}pub {}: {ty},\n",
+        field.name
     )
 }
 

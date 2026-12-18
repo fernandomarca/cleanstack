@@ -1,33 +1,99 @@
 //! The generators. Each only adds to a [`Plan`]; nothing is written until every step succeeded.
 //! They create files and declare modules; the wiring that lists every context or resource lives
 //! in the registries that `sync` rewrites afterwards.
+//!
+//! The core they write (domain and application) is one shared stub set; the infrastructure
+//! and HTTP edge come from the project's framework (ADR 0008), chosen by [`Stubs::of`]. The
+//! names, fields and plan are the same either way: only the stubs and a few spellings
+//! (adapter names, the migration's home, how a publisher is built) differ.
 
 use heck::ToUpperCamelCase;
 
 use crate::docs;
 use crate::fields::Fields;
+use crate::layout::Framework;
 use crate::names::Names;
 use crate::plan::Plan;
 
 const DOMAIN_AGGREGATE: &str = include_str!("../templates/core/domain_aggregate.stub");
 const APPLICATION_CREATE: &str = include_str!("../templates/core/application_create.stub");
 const APPLICATION_PORT: &str = include_str!("../templates/core/application_port.stub");
-const INFRASTRUCTURE_AGGREGATE: &str = include_str!("../templates/laravel-rust/infrastructure_aggregate.stub");
-const MIGRATION: &str = include_str!("../templates/laravel-rust/migration.stub");
-const COMPOSITION: &str = include_str!("../templates/laravel-rust/composition.stub");
 const APPLICATION_GET: &str = include_str!("../templates/core/application_get.stub");
 const APPLICATION_LIST: &str = include_str!("../templates/core/application_list.stub");
 const APPLICATION_UPDATE: &str = include_str!("../templates/core/application_update.stub");
 const APPLICATION_DELETE: &str = include_str!("../templates/core/application_delete.stub");
 const APPLICATION_FAKES: &str = include_str!("../templates/core/application_fakes.stub");
-const INTEGRATION_AGGREGATE: &str = include_str!("../templates/laravel-rust/integration_aggregate.stub");
-const INTEGRATION_EVENT: &str = include_str!("../templates/laravel-rust/integration_event.stub");
-const CONSUMER: &str = include_str!("../templates/laravel-rust/consumer.stub");
-const CONSUMER_TEST: &str = include_str!("../templates/laravel-rust/consumer_test.stub");
-const HTTP_UNIT: &str = include_str!("../templates/laravel-rust/http_unit.stub");
-const HTTP_HANDLERS: &str = include_str!("../templates/laravel-rust/http_handlers.stub");
-const HTTP_ROUTES: &str = include_str!("../templates/laravel-rust/http_routes.stub");
-const HTTP_OPENAPI: &str = include_str!("../templates/laravel-rust/http_openapi.stub");
+const USE_CASE_COMMAND: &str = include_str!("../templates/core/use_case_command.stub");
+const USE_CASE_QUERY: &str = include_str!("../templates/core/use_case_query.stub");
+
+/// One framework's stubs for the layers it owns: `cli/templates/<framework>/*.stub`.
+struct Stubs {
+    infrastructure_aggregate: &'static str,
+    infrastructure_outbox: &'static str,
+    integration_aggregate: &'static str,
+    integration_event: &'static str,
+    delivery: &'static str,
+    consumer: &'static str,
+    consumer_test: &'static str,
+    migration: &'static str,
+    composition: &'static str,
+    composition_command: &'static str,
+    composition_query: &'static str,
+    http_unit: &'static str,
+    http_handlers: &'static str,
+    http_routes: &'static str,
+    http_openapi: &'static str,
+    feature_test: &'static str,
+    /// How its adapters are named: `Laravel<Aggregate>Repository`, `SeaOrm<Aggregate>Repository`.
+    adapter_prefix: &'static str,
+}
+
+impl Stubs {
+    fn of(framework: Framework) -> Self {
+        match framework {
+            Framework::LaravelRust => Self {
+                infrastructure_aggregate: include_str!("../templates/laravel-rust/infrastructure_aggregate.stub"),
+                infrastructure_outbox: include_str!("../templates/laravel-rust/infrastructure_outbox.stub"),
+                integration_aggregate: include_str!("../templates/laravel-rust/integration_aggregate.stub"),
+                integration_event: include_str!("../templates/laravel-rust/integration_event.stub"),
+                delivery: include_str!("../templates/laravel-rust/delivery.stub"),
+                consumer: include_str!("../templates/laravel-rust/consumer.stub"),
+                consumer_test: include_str!("../templates/laravel-rust/consumer_test.stub"),
+                migration: include_str!("../templates/laravel-rust/migration.stub"),
+                composition: include_str!("../templates/laravel-rust/composition.stub"),
+                composition_command: include_str!("../templates/laravel-rust/composition_command.stub"),
+                composition_query: include_str!("../templates/laravel-rust/composition_query.stub"),
+                http_unit: include_str!("../templates/laravel-rust/http_unit.stub"),
+                http_handlers: include_str!("../templates/laravel-rust/http_handlers.stub"),
+                http_routes: include_str!("../templates/laravel-rust/http_routes.stub"),
+                http_openapi: include_str!("../templates/laravel-rust/http_openapi.stub"),
+                feature_test: include_str!("../templates/laravel-rust/feature_test.stub"),
+                adapter_prefix: "Laravel",
+            },
+            Framework::Axum => Self {
+                infrastructure_aggregate: include_str!("../templates/axum/infrastructure_aggregate.stub"),
+                infrastructure_outbox: include_str!("../templates/axum/infrastructure_outbox.stub"),
+                integration_aggregate: include_str!("../templates/axum/integration_aggregate.stub"),
+                integration_event: include_str!("../templates/axum/integration_event.stub"),
+                delivery: include_str!("../templates/axum/delivery.stub"),
+                consumer: include_str!("../templates/axum/consumer.stub"),
+                consumer_test: include_str!("../templates/axum/consumer_test.stub"),
+                migration: include_str!("../templates/axum/migration.stub"),
+                composition: include_str!("../templates/axum/composition.stub"),
+                composition_command: include_str!("../templates/axum/composition_command.stub"),
+                composition_query: include_str!("../templates/axum/composition_query.stub"),
+                http_unit: include_str!("../templates/axum/http_unit.stub"),
+                http_handlers: include_str!("../templates/axum/http_handlers.stub"),
+                http_routes: include_str!("../templates/axum/http_routes.stub"),
+                http_openapi: include_str!("../templates/axum/http_openapi.stub"),
+                feature_test: include_str!("../templates/axum/feature_test.stub"),
+                adapter_prefix: "SeaOrm",
+            },
+        }
+    }
+}
+
+/// The pages, Laravel for Rust only until phase 3 of ADR 0008 brings them to Axum.
 const WEB_UNIT: &str = include_str!("../templates/laravel-rust/web_unit.stub");
 const WEB_HANDLERS: &str = include_str!("../templates/laravel-rust/web_handlers.stub");
 const WEB_ROUTES: &str = include_str!("../templates/laravel-rust/web_routes.stub");
@@ -35,13 +101,6 @@ const PAGE_INDEX: &str = include_str!("../templates/laravel-rust/page_index.stub
 const PAGE_CREATE: &str = include_str!("../templates/laravel-rust/page_create.stub");
 const PAGE_EDIT: &str = include_str!("../templates/laravel-rust/page_edit.stub");
 const PAGES_TEST: &str = include_str!("../templates/laravel-rust/pages_test.stub");
-const DELIVERY: &str = include_str!("../templates/laravel-rust/delivery.stub");
-const INFRASTRUCTURE_OUTBOX: &str = include_str!("../templates/laravel-rust/infrastructure_outbox.stub");
-const FEATURE_TEST: &str = include_str!("../templates/laravel-rust/feature_test.stub");
-const USE_CASE_COMMAND: &str = include_str!("../templates/core/use_case_command.stub");
-const USE_CASE_QUERY: &str = include_str!("../templates/core/use_case_query.stub");
-const COMPOSITION_COMMAND: &str = include_str!("../templates/laravel-rust/composition_command.stub");
-const COMPOSITION_QUERY: &str = include_str!("../templates/laravel-rust/composition_query.stub");
 
 const CORE_CRATES: [&str; 3] = ["domain", "application", "infrastructure"];
 
@@ -168,16 +227,27 @@ pub fn aggregate(plan: &mut Plan, names: &Names, fields: &Fields, events: Events
         ),
     )?;
 
-    let (adapters, publisher, exports) = match events {
+    let stubs = Stubs::of(plan.framework());
+    let prefix = stubs.adapter_prefix;
+    // The publisher's type, and how the composition builds one: a unit struct on Laravel
+    // for Rust, built from the database handle on Axum.
+    let (adapters, publisher, publisher_new, exports) = match events {
         Events::Outbox => (
-            fields.render(names, INFRASTRUCTURE_AGGREGATE) + &names.render(INFRASTRUCTURE_OUTBOX),
+            fields.render(names, stubs.infrastructure_aggregate) + &names.render(stubs.infrastructure_outbox),
             format!("infrastructure::{context}::Outbox{pascal}Events"),
-            format!("{pascal}Model, Laravel{pascal}Queries, Laravel{pascal}Repository, Outbox{pascal}Events"),
+            match plan.framework() {
+                Framework::LaravelRust => format!("infrastructure::{context}::Outbox{pascal}Events"),
+                Framework::Axum => {
+                    format!("infrastructure::{context}::Outbox{pascal}Events::new(db.clone())")
+                }
+            },
+            format!("{pascal}Model, {prefix}{pascal}Queries, {prefix}{pascal}Repository, Outbox{pascal}Events"),
         ),
         Events::None => (
-            fields.render(names, INFRASTRUCTURE_AGGREGATE),
+            fields.render(names, stubs.infrastructure_aggregate),
             "infrastructure::shared::DiscardEvents".to_owned(),
-            format!("{pascal}Model, Laravel{pascal}Queries, Laravel{pascal}Repository"),
+            "infrastructure::shared::DiscardEvents".to_owned(),
+            format!("{pascal}Model, {prefix}{pascal}Queries, {prefix}{pascal}Repository"),
         ),
     };
     plan.create(&format!("{infrastructure}/{aggregate}.rs"), adapters)?;
@@ -193,7 +263,7 @@ pub fn aggregate(plan: &mut Plan, names: &Names, fields: &Fields, events: Events
         plan.append(
             &integration,
             &format!("//! {context_pascal}'s published language: the events other contexts and systems may consume.\n"),
-            &names.render(INTEGRATION_AGGREGATE),
+            &names.render(stubs.integration_aggregate),
         )?;
         if !declared {
             plan.append(&format!("{infrastructure}/mod.rs"), "", "pub mod integration;\n")?;
@@ -204,7 +274,10 @@ pub fn aggregate(plan: &mut Plan, names: &Names, fields: &Fields, events: Events
         }
 
         if !plan.exists(&format!("{infrastructure}/delivery.rs")) {
-            plan.create(&format!("{infrastructure}/delivery.rs"), names.render(DELIVERY))?;
+            plan.create(
+                &format!("{infrastructure}/delivery.rs"),
+                names.render(Stubs::of(plan.framework()).delivery),
+            )?;
             plan.append(
                 &format!("{infrastructure}/mod.rs"),
                 "",
@@ -213,17 +286,33 @@ pub fn aggregate(plan: &mut Plan, names: &Names, fields: &Fields, events: Events
         }
     }
 
-    // Laravel names migrations after the current UTC time, so they run in creation order...
-    let stamp = jiff::Timestamp::now().strftime("%Y_%m_%d_%H%M%S");
-    plan.create(
-        &format!("database/migrations/{stamp}_create_{table}_table.rs"),
-        fields.render(names, MIGRATION),
-    )?;
+    // Migrations are named after the current UTC time, so they run in creation order:
+    // Laravel's `database/migrations/`, or a module of the `migration` crate on Axum,
+    // which `sync` then lists in its `lib.rs`.
+    let now = jiff::Timestamp::now();
+    let migration = match plan.framework() {
+        Framework::LaravelRust => {
+            format!(
+                "database/migrations/{}_create_{table}_table.rs",
+                now.strftime("%Y_%m_%d_%H%M%S")
+            )
+        }
+        Framework::Axum => {
+            format!(
+                "migration/src/m{}_create_{table}_table.rs",
+                now.strftime("%Y%m%d_%H%M%S")
+            )
+        }
+    };
+    plan.create(&migration, fields.render(names, stubs.migration))?;
 
     plan.append(
         &format!("src/use_cases/{context}.rs"),
         "",
-        &names.render(COMPOSITION).replace("{{publisher}}", &publisher),
+        &names
+            .render(stubs.composition)
+            .replace("{{publisher_new}}", &publisher_new)
+            .replace("{{publisher}}", &publisher),
     )
 }
 
@@ -255,10 +344,11 @@ pub fn use_case(plan: &mut Plan, names: &Names, query: bool) -> Result<(), Strin
         format!("the `{context}` context does not exist; run `cleanstack g context {context}` first")
     })?;
 
+    let stubs = Stubs::of(plan.framework());
     let (template, composition, input) = if query {
-        (USE_CASE_QUERY, COMPOSITION_QUERY, "Query")
+        (USE_CASE_QUERY, stubs.composition_query, "Query")
     } else {
-        (USE_CASE_COMMAND, COMPOSITION_COMMAND, "Command")
+        (USE_CASE_COMMAND, stubs.composition_command, "Command")
     };
 
     plan.create(
@@ -283,7 +373,8 @@ pub fn use_case(plan: &mut Plan, names: &Names, query: bool) -> Result<(), Strin
 /// `show`, `update` and `destroy` handlers, their `routes.rs` and their `openapi.rs`; plus a feature
 /// test. The folder is `api/<context>/<resource>/`, or `api/<resource>/` when `flat`. Without
 /// `fields`, they are read from the aggregate's `Details` struct. With `inertia`, also its pages:
-/// a `web/` unit with the page handlers and routes, the React pages and their test.
+/// a `web/` unit with the page handlers and routes, the React pages and their test (Laravel for
+/// Rust only, until phase 3 of ADR 0008; `actions` refuses it on Axum before anything is planned).
 pub fn resource(
     plan: &mut Plan,
     names: &Names,
@@ -334,19 +425,20 @@ pub fn resource(
             .replace("{{page}}", &page)
     };
 
+    let stubs = Stubs::of(plan.framework());
     let api: Vec<String> = std::iter::once("api".to_owned()).chain(path.iter().cloned()).collect();
     let folder = format!("src/http/handlers/{}", api.join("/"));
     for (file, template) in [
-        ("mod.rs", HTTP_UNIT),
-        ("handlers.rs", HTTP_HANDLERS),
-        ("routes.rs", HTTP_ROUTES),
-        ("openapi.rs", HTTP_OPENAPI),
+        ("mod.rs", stubs.http_unit),
+        ("handlers.rs", stubs.http_handlers),
+        ("routes.rs", stubs.http_routes),
+        ("openapi.rs", stubs.http_openapi),
     ] {
         plan.create(&format!("{folder}/{file}"), render(template))?;
     }
     // Declared here too, so it compiles even inside a context that wires its own resources...
     crate::sync::declare_unit(plan, &api)?;
-    plan.create(&format!("tests/{plural}.rs"), render(FEATURE_TEST))?;
+    plan.create(&format!("tests/{plural}.rs"), render(stubs.feature_test))?;
 
     if !inertia {
         return Ok(());
@@ -401,7 +493,7 @@ pub fn event(plan: &mut Plan, names: &Names, version: u32) -> Result<(), String>
         &integration,
         &format!("//! {context_pascal}'s published language: the events other contexts and systems may consume.\n"),
         &names
-            .render(INTEGRATION_EVENT)
+            .render(Stubs::of(plan.framework()).integration_event)
             .replace("{{Event}}", pascal)
             .replace("{{event}}", event)
             .replace("{{version}}", &version.to_string()),
@@ -411,7 +503,10 @@ pub fn event(plan: &mut Plan, names: &Names, version: u32) -> Result<(), String>
     }
 
     if !plan.exists(&format!("{infrastructure}/delivery.rs")) {
-        plan.create(&format!("{infrastructure}/delivery.rs"), names.render(DELIVERY))?;
+        plan.create(
+            &format!("{infrastructure}/delivery.rs"),
+            names.render(Stubs::of(plan.framework()).delivery),
+        )?;
         plan.append(
             &format!("{infrastructure}/mod.rs"),
             "",
@@ -456,6 +551,7 @@ pub fn consumer(plan: &mut Plan, context: &str, source: &str, version: u32) -> R
             .replace("{{source_context}}", source_context)
             .replace("{{source}}", source)
             .replace("{{version}}", &version.to_string())
+            .replace("{{Variant}}", &format!("{}{job_type}", context.to_upper_camel_case()))
             .replace("{{Job}}", &job_type)
             .replace("{{job}}", &job)
             .replace("{{file}}", &file)
@@ -470,8 +566,9 @@ pub fn consumer(plan: &mut Plan, context: &str, source: &str, version: u32) -> R
             "pub mod consumers;\n\npub(crate) use consumers::consume;\n",
         )?;
     }
-    plan.create(&format!("{infrastructure}/consumers/{file}.rs"), render(CONSUMER))?;
-    plan.create(&format!("tests/{context}_{job}.rs"), render(CONSUMER_TEST))?;
+    let stubs = Stubs::of(plan.framework());
+    plan.create(&format!("{infrastructure}/consumers/{file}.rs"), render(stubs.consumer))?;
+    plan.create(&format!("tests/{context}_{job}.rs"), render(stubs.consumer_test))?;
     docs::reaction(plan, source, version, &format!("`{job_type}` ({context})"))?;
 
     Ok(job_type)

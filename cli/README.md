@@ -1,8 +1,9 @@
 # cleanstack
 
 Clean Architecture & DDD for Laravel Rust: a CLI that creates
-[Laravel for Rust](https://laravel.com/rust/docs) projects and grows them one bounded context at a
-time.
+[Laravel for Rust](https://laravel.com/rust/docs) projects — or
+[Axum](https://docs.rs/axum) ones, with `--framework axum` — and grows them one bounded
+context at a time.
 
 cleanstack is not affiliated with or endorsed by Laravel.
 
@@ -11,6 +12,7 @@ cargo install cleanstack
 
 cleanstack new shop             # Inertia + React pages, session login and /api
 cleanstack new shop-api --api   # or only an API
+cleanstack new shop-axum --framework axum --api   # the same core and /api, on Axum
 
 cd shop
 npm install

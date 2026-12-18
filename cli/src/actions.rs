@@ -7,6 +7,7 @@ use clap::Subcommand;
 
 use crate::fields::Fields;
 use crate::generate::Events;
+use crate::layout::Framework;
 use crate::names::Names;
 use crate::plan::Plan;
 use crate::{generate, layout, prompt, sync};
@@ -173,7 +174,8 @@ pub struct ScaffoldArgs {
     #[arg(long)]
     #[cfg_attr(feature = "mcp", serde(default))]
     pub flat: bool,
-    /// Also its pages: Inertia + React screens to list, create, edit and delete, at `/<resource>`.
+    /// Also its pages: Inertia + React screens to list, create, edit and delete, at `/<resource>`
+    /// (Laravel for Rust full-stack projects; Axum pages arrive in phase 3 of ADR 0008).
     #[arg(long)]
     #[cfg_attr(feature = "mcp", serde(default))]
     pub inertia: bool,
@@ -199,7 +201,8 @@ pub struct ResourceArgs {
     #[arg(long)]
     #[cfg_attr(feature = "mcp", serde(default))]
     pub flat: bool,
-    /// Also its pages: Inertia + React screens to list, create, edit and delete, at `/<resource>`.
+    /// Also its pages: Inertia + React screens to list, create, edit and delete, at `/<resource>`
+    /// (Laravel for Rust full-stack projects; Axum pages arrive in phase 3 of ADR 0008).
     #[arg(long)]
     #[cfg_attr(feature = "mcp", serde(default))]
     pub inertia: bool,
@@ -210,18 +213,20 @@ fn first_version() -> u32 {
     1
 }
 
-/// Runs a generator, or none for `cleanstack sync`, then rewrites the registries.
+/// Runs a generator, or none for `cleanstack sync`, then rewrites the registries. The
+/// project's framework (ADR 0008) chooses the stubs and registries; the commands are the
+/// same on both, except pages (`--inertia`), which Axum gets in phase 3 — an Axum
+/// full-stack project therefore grows its `/api` exactly like an Axum `--api` one for now.
 pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outcome, String> {
-    // ADR 0008, phase 1: an Axum project is the foundation only. The generators and the
-    // registries they rewrite arrive with the contexts in phase 2; until then, refuse rather
-    // than generate Laravel for Rust code into an Axum project.
-    if layout::framework(&root).as_deref() == Some("axum") {
-        return Err(
-            "this is an Axum project: the generators arrive in phase 2 of ADR 0008, with the \
-             `identity` context; for now it holds the foundation only"
-                .to_owned(),
-        );
+    if let Some(framework) = layout::framework(&root)
+        && !layout::FRAMEWORKS.contains(&framework.as_str())
+    {
+        return Err(format!(
+            "this project is built on `{framework}`, and this cleanstack generates only for {:?}",
+            layout::FRAMEWORKS
+        ));
     }
+    let framework = Framework::of(&root);
     let mut warnings = Vec::new();
     if what.is_some() {
         warnings.extend(layout::check(&root)?);
@@ -233,6 +238,13 @@ pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outco
                 | Generate::Resource(ResourceArgs { inertia: true, .. })
         )
     );
+    if wants_pages && framework == Framework::Axum {
+        return Err(
+            "this is an Axum project: its pages (sessions, CSRF, Inertia) arrive in phase 3 of ADR 0008, \
+             so `--inertia` has nothing to generate yet; leave it out and the `/api` resource is generated"
+                .to_owned(),
+        );
+    }
     if wants_pages && layout::is_api(&root) {
         return Err(
             "this project serves only an API (`stack = \"api\"` in cleanstack.toml), so it has no pages: leave out \
@@ -240,6 +252,11 @@ pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outco
                 .to_owned(),
         );
     }
+    // How the project runs its migrations, for the next steps below.
+    let migrate = match framework {
+        Framework::LaravelRust => "laravel migrate",
+        Framework::Axum => "cargo run -- migrate",
+    };
     let mut plan = Plan::new(root);
 
     let next_steps = match what {
@@ -262,7 +279,7 @@ pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outco
         })) => {
             let names = Names::new(&name, &context, table.as_deref())?;
             generate::aggregate(&mut plan, &names, &prompt::fields(&name, fields)?, events)?;
-            aggregate_next_steps(&names)
+            aggregate_next_steps(&names, migrate)
         }
         Some(Generate::Scaffold(ScaffoldArgs {
             name,
@@ -285,7 +302,7 @@ pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outco
             format!(
                 "Generated `{name}` in `{context}`, from the domain to `/api/{url}`.\n\n\
                  Next steps:\n  \
-                 1. laravel migrate   (creates the `{table}` table)\n  \
+                 1. {migrate}   (creates the `{table}` table)\n  \
                  2. cargo test -p domain -p application && cargo test --test {plural}\n  \
                  3. Describe `{pascal}` in docs/glossary.md and its events in docs/context-map.md (their\n     \
                  rows are there, in both languages).",
@@ -301,10 +318,17 @@ pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outco
             format!(
                 "Generated `{context}.{name}` v{version} in core/infrastructure/src/{context}/integration.rs.\n\n\
                  Next steps:\n  \
-                 1. Publish it: `crate::outbox::record(&{pascal}V{version} {{ id }})` from the context's event publisher.\n  \
+                 1. Publish it: `{record}` from the context's event publisher.\n  \
                  2. React to it in core/infrastructure/src/{context}/delivery.rs, or in other contexts with `cleanstack g consumer`.\n  \
                  3. Describe its payload in docs/context-map.md (its row is there).",
-                pascal = names.pascal,
+                record = match framework {
+                    Framework::LaravelRust => {
+                        format!("crate::outbox::record(&{}V{version} {{ id }})", names.pascal)
+                    }
+                    Framework::Axum => {
+                        format!("crate::outbox::record(&self.db, &{}V{version} {{ id }})", names.pascal)
+                    }
+                },
             )
         }
         Some(Generate::Consumer(ConsumerArgs { context, on, version })) => {
@@ -321,9 +345,13 @@ pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outco
             let names = Names::new(&name, &context, None)?;
             generate::use_case(&mut plan, &names, query)?;
             format!(
-                "Generated the `{name}` use case in `{context}`; call it with `use_cases::{context}::{name}()`.\n\n\
+                "Generated the `{name}` use case in `{context}`; call it with `use_cases::{context}::{name}({call})`.\n\n\
                  Next: give it its fields and ports, then cargo test -p application, and describe it in\n\
-                 docs/glossary.md (its row is there)."
+                 docs/glossary.md (its row is there).",
+                call = match (framework, query) {
+                    (Framework::Axum, false) => "&db",
+                    _ => "",
+                },
             )
         }
         Some(Generate::Resource(ResourceArgs {
@@ -358,7 +386,7 @@ pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outco
             format!(
                 "Generated `/api/{url}` for `{name}` in `{context}`.\n\n\
                  Next steps:\n  \
-                 1. laravel migrate   (if the `{table}` table is new)\n  \
+                 1. {migrate}   (if the `{table}` table is new)\n  \
                  2. cargo test --test {plural}   (and `cargo test --test openapi`){note}",
                 url = names.url,
                 table = names.table,
@@ -383,7 +411,7 @@ pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outco
     })
 }
 
-fn aggregate_next_steps(names: &Names) -> String {
+fn aggregate_next_steps(names: &Names, migrate: &str) -> String {
     let Names {
         aggregate,
         pascal,
@@ -396,7 +424,7 @@ fn aggregate_next_steps(names: &Names) -> String {
         "Generated `{aggregate}` in the `{context}` context.\n\n\
          Next steps:\n  \
          1. cargo test -p domain -p application\n  \
-         2. laravel migrate   (creates the `{table}` table)\n  \
+         2. {migrate}   (creates the `{table}` table)\n  \
          3. Expose it over HTTP: cleanstack g resource {aggregate} -c {context}\n  \
          4. Add a contract for `{pascal}Repository` in core/application/src/testing/contract.rs.\n  \
          5. Describe `{pascal}` in docs/glossary.md and its events in docs/context-map.md (their rows\n     \
@@ -418,7 +446,7 @@ pub fn project_root(start: &Path) -> Result<PathBuf, String> {
 }
 
 fn is_project(directory: &Path) -> bool {
-    // The Axum foundation has no core crates yet (ADR 0008, phase 2), so its cleanstack.toml
-    // is what marks the root.
+    // An Axum project's cleanstack.toml records its framework, which marks the root
+    // (ADR 0008).
     directory.join("core/domain/src/lib.rs").is_file() || layout::framework(directory).as_deref() == Some("axum")
 }

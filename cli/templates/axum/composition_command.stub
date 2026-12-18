@@ -1,0 +1,6 @@
+
+pub fn {{action}}(
+    db: &infrastructure::shared::Database,
+) -> application::{{context}}::{{Action}}<super::Transaction> {
+    application::{{context}}::{{Action}}::new(super::transaction(db))
+}

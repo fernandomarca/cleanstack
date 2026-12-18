@@ -46,7 +46,7 @@ enum Command {
         #[arg(long)]
         api: bool,
         /// The framework to build on: `laravel-rust` (the default) or `axum` (ADR 0008; the
-        /// foundation only, until phase 2 brings the contexts and generators).
+        /// same core and `/api` generators, pages in phase 3).
         #[arg(long, default_value = "laravel-rust", value_parser = ["laravel-rust", "axum"])]
         framework: String,
     },
@@ -77,7 +77,8 @@ enum Command {
     /// Serve the CLI to coding agents over the Model Context Protocol, on stdin and stdout.
     #[cfg(feature = "mcp")]
     Mcp,
-    /// Rewrite the registries (outbox routing, `/api` routes and OpenAPI) from the folders on disk.
+    /// Rewrite the registries (outbox routing, `/api` routes and OpenAPI; on Axum also the
+    /// migration list and the queue's consumer jobs) from the folders on disk.
     Sync {
         /// The project root; found by walking up from the current directory by default.
         #[arg(long)]

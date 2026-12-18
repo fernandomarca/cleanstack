@@ -6,8 +6,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use crate::layout::Framework;
+
 pub struct Plan {
     root: PathBuf,
+    /// The framework the project records, which the generators and `sync` dispatch on.
+    framework: Framework,
     /// New contents by path relative to the root; `created` tells new files from edited ones.
     changes: BTreeMap<String, Change>,
 }
@@ -20,6 +24,7 @@ struct Change {
 impl Plan {
     pub fn new(root: PathBuf) -> Self {
         Self {
+            framework: Framework::of(&root),
             root,
             changes: BTreeMap::new(),
         }
@@ -27,6 +32,10 @@ impl Plan {
 
     pub fn root(&self) -> &std::path::Path {
         &self.root
+    }
+
+    pub fn framework(&self) -> Framework {
+        self.framework
     }
 
     /// Whether `file` exists, counting the files this plan creates.

@@ -1,0 +1,60 @@
+
+pub fn create_{{aggregate}}(
+    db: &infrastructure::shared::Database,
+) -> application::{{context}}::Create{{Aggregate}}<
+    infrastructure::{{context}}::SeaOrm{{Aggregate}}Repository,
+    infrastructure::shared::Uuid7IdGenerator,
+    {{publisher}},
+    super::Transaction,
+> {
+    application::{{context}}::Create{{Aggregate}}::new(
+        infrastructure::{{context}}::SeaOrm{{Aggregate}}Repository::new(db.clone()),
+        infrastructure::shared::Uuid7IdGenerator,
+        {{publisher_new}},
+        super::transaction(db),
+    )
+}
+
+pub fn get_{{aggregate}}(
+    db: &infrastructure::shared::Database,
+) -> application::{{context}}::Get{{Aggregate}}<infrastructure::{{context}}::SeaOrm{{Aggregate}}Repository> {
+    application::{{context}}::Get{{Aggregate}}::new(
+        infrastructure::{{context}}::SeaOrm{{Aggregate}}Repository::new(db.clone()),
+    )
+}
+
+pub fn list_{{aggregates}}(
+    db: &infrastructure::shared::Database,
+) -> application::{{context}}::List{{Aggregates}}<infrastructure::{{context}}::SeaOrm{{Aggregate}}Queries> {
+    application::{{context}}::List{{Aggregates}}::new(
+        infrastructure::{{context}}::SeaOrm{{Aggregate}}Queries::new(db.clone()),
+    )
+}
+
+pub fn update_{{aggregate}}(
+    db: &infrastructure::shared::Database,
+) -> application::{{context}}::Update{{Aggregate}}<
+    infrastructure::{{context}}::SeaOrm{{Aggregate}}Repository,
+    {{publisher}},
+    super::Transaction,
+> {
+    application::{{context}}::Update{{Aggregate}}::new(
+        infrastructure::{{context}}::SeaOrm{{Aggregate}}Repository::new(db.clone()),
+        {{publisher_new}},
+        super::transaction(db),
+    )
+}
+
+pub fn delete_{{aggregate}}(
+    db: &infrastructure::shared::Database,
+) -> application::{{context}}::Delete{{Aggregate}}<
+    infrastructure::{{context}}::SeaOrm{{Aggregate}}Repository,
+    {{publisher}},
+    super::Transaction,
+> {
+    application::{{context}}::Delete{{Aggregate}}::new(
+        infrastructure::{{context}}::SeaOrm{{Aggregate}}Repository::new(db.clone()),
+        {{publisher_new}},
+        super::transaction(db),
+    )
+}

@@ -10,23 +10,57 @@ publish = false
 name = "app"
 
 [workspace]
-members = ["."]
+members = [".", "core/domain", "core/application", "core/infrastructure", "migration"]
 
-[dependencies]
-axum = "0.8"
-dotenvy = "0.15"
+# One version of each shared dependency for every crate in the workspace, the same versions the
+# Laravel for Rust reference pins: `core/domain` and `core/application` are identical in both
+# references (ADR 0008), so they must resolve the same way in each.
+[workspace.dependencies]
+application = { path = "core/application" }
+domain = { path = "core/domain" }
+infrastructure = { path = "core/infrastructure" }
+migration = { path = "migration" }
 sea-orm = { version = "2.0", default-features = false, features = [
     "macros",
     "runtime-tokio-rustls",
     "sqlx-postgres",
+    "with-chrono",
+    "with-json",
+    "with-uuid",
 ] }
+tokio = { version = "1", features = ["rt", "time"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+thiserror = "2"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+jiff = { version = "1", features = ["serde"] }
 utoipa = { version = "6.0.0", features = ["uuid"] }
+uuid = { version = "1", features = ["serde"] }
+proptest = "1"
+
+[dependencies]
+application.workspace = true
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+domain.workspace = true
+dotenvy = "0.15"
+form_urlencoded = "1"
+hex = "0.4"
+infrastructure.workspace = true
+jiff.workspace = true
+migration.workspace = true
+rand = "0.9"
+serde.workspace = true
+serde_json = "1"
+serde_path_to_error = "0.1"
+serde_urlencoded = "0.7"
+sha2 = "0.11"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+utoipa.workspace = true
 utoipa-swagger-ui = { version = "10.0.2", features = ["axum", "vendored"] }
+uuid = { workspace = true, features = ["v7"] }
+validator = { version = "0.21", features = ["derive"] }
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
@@ -36,4 +70,6 @@ debug = "line-tables-only"
 debug = false
 
 [dev-dependencies]
+application = { workspace = true, features = ["testing"] }
 tower = { version = "0.5", features = ["util"] }
+uuid = { workspace = true, features = ["v7"] }

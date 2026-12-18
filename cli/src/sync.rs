@@ -1,17 +1,29 @@
-//! `cleanstack sync`: rewrites the two registries the CLI owns from the folders on disk, and declares
-//! the resource modules it finds. Generators run it too; it never edits code a person wrote.
+//! `cleanstack sync`: rewrites the registries the CLI owns from the folders on disk, and declares
+//! the resource modules it finds. Generators run it too; it never edits code a person wrote,
+//! beyond the marker regions it owns in the Axum queue.
+//!
+//! On either framework (ADR 0008):
 //!
 //! - `core/infrastructure/src/registry.rs`: which context delivers which outbox message (contexts
 //!   with a `delivery.rs`), and which contexts follow other contexts' events (with a
-//!   `consumers.rs`).
+//!   `consumers.rs`, or a `consumers/` folder whose `mod.rs` it also writes).
 //! - `src/http/registry.rs`: the routes and OpenAPI part of every folder in
 //!   `src/http/handlers/api/`, at any depth, that holds a `routes.rs` (`pub fn routes`) and an
-//!   `openapi.rs` (`pub struct Api`): a resource, or a whole context that wires its own resources;
-//!   and the routes of every folder in `src/http/handlers/web/` that holds a `routes.rs` (pages).
+//!   `openapi.rs` (`pub struct Api`): a resource, or a whole context that wires its own resources.
+//!   On Laravel for Rust also the routes of every folder in `src/http/handlers/web/` that holds
+//!   a `routes.rs` (pages); on Axum also `API_ROUTES`, the operations the units' `routes.rs`
+//!   register, read from their `.route(…)` calls.
+//!
+//! On Axum also `migration/src/lib.rs` (the migration modules in name order) and the consumer
+//! jobs of `core/infrastructure/src/queue/mod.rs`, between its `cleanstack:jobs:*` markers:
+//! one `Job` variant per file in a context's `consumers/` folder.
 
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
+use heck::ToUpperCamelCase;
+
+use crate::layout::Framework;
 use crate::plan::Plan;
 
 const INFRASTRUCTURE: &str = "core/infrastructure/src";
@@ -20,16 +32,26 @@ const HANDLERS: &str = "src/http/handlers";
 
 /// Plans the registries and declarations; returns warnings about files it left out.
 pub fn sync(plan: &mut Plan) -> Result<Vec<String>, String> {
-    outbox_registry(plan);
-    http_registry(plan)
+    match plan.framework() {
+        Framework::LaravelRust => {
+            outbox_registry(plan);
+            http_registry(plan)
+        }
+        Framework::Axum => axum_sync(plan),
+    }
+}
+
+/// The context folders of the infrastructure crate: every directory but the shared
+/// machinery beside them.
+fn contexts(plan: &Plan) -> Vec<String> {
+    plan.directories(INFRASTRUCTURE)
+        .into_iter()
+        .filter(|context| !NOT_CONTEXTS.contains(&context.as_str()) && context != "queue")
+        .collect()
 }
 
 fn outbox_registry(plan: &mut Plan) {
-    let contexts: Vec<String> = plan
-        .directories(INFRASTRUCTURE)
-        .into_iter()
-        .filter(|context| !NOT_CONTEXTS.contains(&context.as_str()))
-        .collect();
+    let contexts = contexts(plan);
     let with = |file: &str| -> Vec<&String> {
         contexts
             .iter()
@@ -295,4 +317,506 @@ fn formatted(plan: &Plan, code: String) -> String {
         Ok(output) if output.status.success() => String::from_utf8(output.stdout).unwrap_or(code),
         _ => code,
     }
+}
+
+/// The Axum registries (ADR 0008, phase 2): the same dispatch the Laravel for Rust
+/// registries express, in the shapes the Axum reference's edge and infrastructure speak,
+/// plus the migration list and the queue's consumer jobs.
+fn axum_sync(plan: &mut Plan) -> Result<Vec<String>, String> {
+    let mut warnings = axum_outbox_registry(plan);
+    warnings.extend(axum_http_registry(plan)?);
+    axum_migration_registry(plan);
+    warnings.extend(axum_queue_jobs(plan)?);
+
+    Ok(warnings)
+}
+
+/// Whether the `delivery.rs`/`consumers.rs` in `file` takes the database beside the
+/// message, as `identity`'s delivery does, or the message alone, as a generated one does.
+/// The registry calls it the way it is written; sync never edits it.
+fn takes_database(plan: &Plan, file: &str, function: &str) -> bool {
+    let Ok(source) = plan.read(file) else {
+        return false;
+    };
+    let Some((_, rest)) = source.split_once(&format!("fn {function}(")) else {
+        return false;
+    };
+    let parameters = rest.split(')').next().unwrap_or_default();
+
+    parameters.contains("Database")
+}
+
+fn axum_outbox_registry(plan: &mut Plan) -> Vec<String> {
+    let contexts = contexts(plan);
+    let with = |file: &str| -> Vec<&String> {
+        contexts
+            .iter()
+            .filter(|context| {
+                plan.files(&format!("{INFRASTRUCTURE}/{context}"))
+                    .iter()
+                    .any(|name| name == file)
+            })
+            .collect()
+    };
+    let delivering = with("delivery.rs");
+    let mut consuming: Vec<&String> = with("consumers.rs");
+    for context in &contexts {
+        if plan
+            .directories(&format!("{INFRASTRUCTURE}/{context}"))
+            .iter()
+            .any(|name| name == "consumers")
+        {
+            axum_consumers_module(plan, &format!("{INFRASTRUCTURE}/{context}/consumers"));
+            if !consuming.contains(&context) {
+                consuming.push(context);
+            }
+        }
+    }
+    consuming.sort();
+
+    let call = |context: &str, file: &str, function: &str| {
+        if takes_database(plan, &format!("{INFRASTRUCTURE}/{context}/{file}"), function) {
+            format!("crate::{context}::{function}(db, message).await")
+        } else {
+            format!("crate::{context}::{function}(message).await")
+        }
+    };
+
+    let mut registry = String::from(
+        "//! Generated by `cleanstack sync` from the contexts in this crate: which context delivers which\n\
+         //! outbox message (contexts with a `delivery.rs`) and which contexts follow other contexts'\n\
+         //! events (with a `consumers.rs` or a `consumers/` folder). Don't edit it: change the\n\
+         //! contexts and run `cleanstack sync`.\n\n\
+         use application::ports::BoxFuture;\n\n\
+         use crate::outbox::{Deliver, OutboxMessage};\n\
+         use crate::shared::{Database, Error, Result};\n\n\
+         /// The delivery dispatch the outbox relay receives: hands a message to the context that\n\
+         /// published it, by the prefix of its type, then offers it to each context that follows\n\
+         /// other contexts' events.\n\
+         #[derive(Clone)]\n\
+         pub struct Registry {\n    db: Database,\n}\n\n\
+         impl Registry {\n    pub fn new(db: Database) -> Self {\n        Self { db }\n    }\n}\n\n\
+         impl Deliver for Registry {\n    \
+         fn deliver<'a>(&'a self, message: &'a OutboxMessage) -> BoxFuture<'a, Result<()>> {\n        \
+         Box::pin(async move {\n            deliver(&self.db, message).await?;\n            \
+         consume(&self.db, message).await\n        })\n    }\n}\n\n\
+         /// Hands a message to the context that published it, by the prefix of its type.\n\
+         async fn deliver(db: &Database, message: &OutboxMessage) -> Result<()> {\n    \
+         match message.event_type.split_once('.') {\n",
+    );
+    for context in &delivering {
+        registry.push_str(&format!(
+            "        Some((\"{context}\", _)) => {},\n",
+            call(context, "delivery.rs", "deliver")
+        ));
+    }
+    registry.push_str(
+        "        _ => Err(Error::msg(format!(\"no context delivers `{}`\", message.event_type))),\n    }\n}\n\n\
+         /// Offers a message to each context that follows other contexts' events.\n\
+         async fn consume(db: &Database, message: &OutboxMessage) -> Result<()> {\n",
+    );
+    for context in &consuming {
+        // A `consumers/` folder's generated module takes the message alone; a hand-written
+        // `consumers.rs` may take the database too.
+        let file = if plan.exists(&format!("{INFRASTRUCTURE}/{context}/consumers.rs")) {
+            "consumers.rs"
+        } else {
+            "consumers/mod.rs"
+        };
+        registry.push_str(&format!("    {}?;\n", call(context, file, "consume")));
+    }
+    registry.push_str("    let _ = (db, message);\n\n    Ok(())\n}\n");
+
+    let registry = formatted(plan, registry);
+    plan.write(&format!("{INFRASTRUCTURE}/registry.rs"), registry);
+
+    Vec::new()
+}
+
+/// Writes `consumers/mod.rs` from the files beside it, as the Laravel for Rust sync does,
+/// in the Axum shapes: every file is a consumer with a `pub(crate) async fn consume`.
+fn axum_consumers_module(plan: &mut Plan, folder: &str) {
+    let consumers: Vec<String> = plan
+        .files(folder)
+        .into_iter()
+        .filter_map(|file| file.strip_suffix(".rs").map(str::to_owned))
+        .filter(|name| name != "mod")
+        .collect();
+
+    let mut module = String::from(
+        "//! Generated by `cleanstack sync` from the files in this folder: every one is a consumer, offered each\n\
+         //! outbox message in turn. Don't edit it: add or remove consumer files and run `cleanstack sync`.\n\n",
+    );
+    for consumer in &consumers {
+        module.push_str(&format!("pub mod {consumer};\n"));
+    }
+    module.push_str("\nuse crate::outbox::OutboxMessage;\nuse crate::shared::Result;\n\n");
+    if consumers.is_empty() {
+        module.push_str("pub(crate) async fn consume(_message: &OutboxMessage) -> Result<()> {\n    Ok(())\n}\n");
+    } else {
+        module.push_str("pub(crate) async fn consume(message: &OutboxMessage) -> Result<()> {\n");
+        for consumer in &consumers {
+            module.push_str(&format!("    {consumer}::consume(message).await?;\n"));
+        }
+        module.push_str("\n    Ok(())\n}\n");
+    }
+
+    let module = formatted(plan, module);
+    plan.write(&format!("{folder}/mod.rs"), module);
+}
+
+fn axum_http_registry(plan: &mut Plan) -> Result<Vec<String>, String> {
+    let mut warnings = Vec::new();
+    let mut units = Vec::new();
+    find_units(plan, &format!("{HANDLERS}/api"), true, &mut units, &mut warnings);
+
+    for unit in &units {
+        declare_unit(plan, unit)?;
+    }
+
+    let paths: Vec<String> = units.iter().map(|unit| unit.join("::")).collect();
+    let mut operations: Vec<(String, String)> = Vec::new();
+    for unit in &units {
+        let folder = format!("{HANDLERS}/{}", unit.join("/"));
+        let routes = plan.read(&format!("{folder}/routes.rs")).unwrap_or_default();
+        if routes.contains(".merge(") || routes.contains(".nest(") {
+            warnings.push(format!(
+                "`{folder}/routes.rs` merges or nests other routers: `API_ROUTES` lists only its \
+                 `.route(…)` calls, so check the OpenAPI completeness test against it"
+            ));
+        }
+        operations.extend(route_operations(&routes));
+    }
+
+    let mut registry = String::from(
+        "//! Generated by `cleanstack sync` from src/http/handlers/: the routes and the OpenAPI\n\
+         //! part of every folder in `api/` with a `routes.rs` and an `openapi.rs`. Don't edit\n\
+         //! it: change the folders and run `cleanstack sync`. `API_ROUTES` lists every\n\
+         //! operation the units register, which `tests/openapi.rs` holds against the document.\n\n\
+         use axum::Router;\n",
+    );
+    if !paths.is_empty() {
+        registry.push_str("use utoipa::OpenApi;\n");
+    }
+    registry.push_str("\nuse crate::AppState;\n");
+    if !paths.is_empty() {
+        registry.push_str("use crate::http::handlers::api;\n");
+    }
+    registry.push_str(
+        "\n/// Every `/api` unit's routes, registered inside the `/api` group. Each handler\n\
+         /// requires a bearer token through its `Authenticated` extractor.\n\
+         pub fn api_routes() -> Router<AppState> {\n    Router::new()\n",
+    );
+    for path in &paths {
+        registry.push_str(&format!("        .merge({path}::routes::routes())\n"));
+    }
+    registry.push_str(
+        "}\n\n/// Every operation the units register, as `(method, path)`, for the completeness test.\n\
+         pub const API_ROUTES: &[(&str, &str)] = &[\n",
+    );
+    for (method, path) in &operations {
+        registry.push_str(&format!("    (\"{method}\", \"{path}\"),\n"));
+    }
+    registry.push_str(
+        "];\n\n/// The edge's document with every unit's part merged in.\n\
+         pub fn merge_api_docs(document: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi {\n    document\n",
+    );
+    for path in &paths {
+        registry.push_str(&format!("        .merge_from({path}::openapi::Api::openapi())\n"));
+    }
+    registry.push_str("}\n");
+
+    let registry = formatted(plan, registry);
+    plan.write("src/http/registry.rs", registry);
+
+    Ok(warnings)
+}
+
+/// The `(method, path)` operations a unit's `routes.rs` registers, in file order, with the
+/// `/api` prefix the registry mounts them under: each `.route("/path", get(…).post(…))`
+/// call contributes its path once per method in its chain.
+fn route_operations(source: &str) -> Vec<(String, String)> {
+    const METHODS: [&str; 7] = ["get", "post", "put", "patch", "delete", "head", "options"];
+    let mut operations = Vec::new();
+    let mut rest = source;
+
+    while let Some((_, after)) = rest.split_once(".route(") {
+        let Some((_, after)) = after.split_once('"') else {
+            break;
+        };
+        let Some((path, after)) = after.split_once('"') else {
+            break;
+        };
+        let segment = after.split(".route(").next().unwrap_or_default();
+        let path = if path.starts_with('/') {
+            format!("/api{path}")
+        } else {
+            format!("/api/{path}")
+        };
+
+        // The method calls of the chain: `get(handlers::index).post(handlers::store)`.
+        let bytes = segment.as_bytes();
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index].is_ascii_alphabetic() || bytes[index] == b'_' {
+                let start = index;
+                while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_') {
+                    index += 1;
+                }
+                let word = &segment[start..index];
+                let called = segment[index..].trim_start().starts_with('(');
+                // `handlers::delete(…)` is a handler, not a method; `routing::get(…)` is one.
+                let qualified = segment[..start].ends_with("::") && !segment[..start].ends_with("routing::");
+                if called && !qualified && METHODS.contains(&word) {
+                    operations.push((word.to_owned(), path.clone()));
+                }
+            } else {
+                index += 1;
+            }
+        }
+
+        rest = after;
+    }
+
+    operations
+}
+
+/// `migration/src/lib.rs`: every migration module in name order, which is the order they
+/// apply in, named by their UTC stamp as the generators name them.
+fn axum_migration_registry(plan: &mut Plan) {
+    let migrations: Vec<String> = plan
+        .files("migration/src")
+        .into_iter()
+        .filter_map(|file| file.strip_suffix(".rs").map(str::to_owned))
+        .filter(|name| name != "lib")
+        .collect();
+    if migrations.is_empty() && !plan.exists("migration/src/lib.rs") {
+        return;
+    }
+
+    let mut registry = String::from(
+        "//! Database migrations in Rust, through `sea-orm-migration`: one module per migration,\n\
+         //! named and sequenced like the Laravel for Rust reference's `database/migrations/`, so the\n\
+         //! two references grow the same schema. The framework tables that reference carries for its\n\
+         //! cache, its queue and its sessions have no counterpart here (ADR 0008): the queue lives\n\
+         //! in Redis, and the sessions bring their own store in phase 3.\n\
+         //!\n\
+         //! The console's `migrate` and `migrate:rollback` commands call the migrator through\n\
+         //! `migrate` and `rollback` below, which is also how the test suites build their scratch\n\
+         //! databases. `cleanstack sync` writes the module list from the files in this folder.\n\n\
+         use infrastructure::shared::{Database, Result};\n\
+         use sea_orm_migration::prelude::*;\n\n",
+    );
+    for migration in &migrations {
+        registry.push_str(&format!("mod {migration};\n"));
+    }
+    registry.push_str(
+        "\n/// Every migration, in the sequence they apply: by name, which the UTC stamp in\n\
+         /// each name makes the sequence they were created in. `cleanstack g aggregate` and\n\
+         /// `g scaffold` add new\n\
+         /// ones here through `cleanstack sync`.\n\
+         pub struct Migrator;\n\n\
+         #[async_trait::async_trait]\n\
+         impl MigratorTrait for Migrator {\n    fn migrations() -> Vec<Box<dyn MigrationTrait>> {\n        vec![\n",
+    );
+    for migration in &migrations {
+        registry.push_str(&format!("            Box::new({migration}::Migration),\n"));
+    }
+    registry.push_str(
+        "        ]\n    }\n}\n\n\
+         /// Applies every pending migration.\n\
+         pub async fn migrate(db: &Database) -> Result<()> {\n    Ok(Migrator::up(db.pool(), None).await?)\n}\n\n\
+         /// Rolls back the last `steps` applied migrations.\n\
+         pub async fn rollback(db: &Database, steps: u32) -> Result<()> {\n    \
+         Ok(Migrator::down(db.pool(), Some(steps)).await?)\n}\n",
+    );
+
+    let registry = formatted(plan, registry);
+    plan.write("migration/src/lib.rs", registry);
+}
+
+/// One generated consumer's job, as the queue's `Job` enum lists it.
+struct ConsumerJob {
+    context: String,
+    file: String,
+    job: String,
+    variant: String,
+}
+
+/// The consumer jobs of every context's `consumers/` folder: the `pub struct` each file
+/// declares, named for its context so two contexts reacting to one event do not collide.
+/// A file with no such struct is left out with a warning, like a half-written HTTP unit.
+fn consumer_jobs(plan: &Plan, warnings: &mut Vec<String>) -> Vec<ConsumerJob> {
+    let mut jobs = Vec::new();
+    for context in contexts(plan) {
+        let folder = format!("{INFRASTRUCTURE}/{context}/consumers");
+        for file in plan.files(&folder) {
+            let Some(name) = file.strip_suffix(".rs").filter(|name| *name != "mod") else {
+                continue;
+            };
+            let source = plan.read(&format!("{folder}/{file}")).unwrap_or_default();
+            let job = source.lines().find_map(|line| {
+                let rest = line.trim().strip_prefix("pub struct ")?;
+                let name = rest
+                    .split(|character: char| !character.is_alphanumeric() && character != '_')
+                    .next()?;
+                (!name.is_empty()).then(|| name.to_owned())
+            });
+            match job {
+                Some(job) => jobs.push(ConsumerJob {
+                    variant: format!("{}{job}", context.to_upper_camel_case()),
+                    context: context.clone(),
+                    file: name.to_owned(),
+                    job,
+                }),
+                None => warnings.push(format!(
+                    "left `{folder}/{file}` out of the queue's `Job` enum: it declares no `pub struct` job"
+                )),
+            }
+        }
+    }
+
+    jobs
+}
+
+/// The consumer variants of the queue's `Job` enum, between the `cleanstack:jobs:*`
+/// markers of `queue/mod.rs`: the enum variant and one arm of each match on it. The rest
+/// of the queue is the project's own code and is never touched; a queue without the
+/// markers (a project from before the generators) is refused, with what to add, rather
+/// than generating a consumer that cannot dispatch.
+fn axum_queue_jobs(plan: &mut Plan) -> Result<Vec<String>, String> {
+    const QUEUE: &str = "core/infrastructure/src/queue/mod.rs";
+    let mut warnings = Vec::new();
+    let jobs = consumer_jobs(plan, &mut warnings);
+    if !plan.exists(QUEUE) {
+        if jobs.is_empty() {
+            return Ok(warnings);
+        }
+        return Err(format!(
+            "the consumers dispatch through `{QUEUE}`, which this project does not have; nothing was written"
+        ));
+    }
+
+    let regions: [(&str, Vec<String>); 6] = [
+        (
+            "variants",
+            jobs.iter()
+                .map(|job| {
+                    format!(
+                        "    #[serde(rename = \"{}.on_{}\")]\n    {}(crate::{}::consumers::{}::{}),",
+                        job.context, job.file, job.variant, job.context, job.file, job.job
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "names",
+            jobs.iter()
+                .map(|job| {
+                    format!(
+                        "            Self::{}(_) => \"{}.on_{}\",",
+                        job.variant, job.context, job.file
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "correlation",
+            jobs.iter()
+                .map(|job| {
+                    format!(
+                        "            Self::{}(job) => job.correlation_id.as_deref(),",
+                        job.variant
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "set-correlation",
+            jobs.iter()
+                .map(|job| {
+                    format!(
+                        "            Self::{}(job) => job.correlation_id = Some(id),",
+                        job.variant
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "policy",
+            jobs.iter()
+                .map(|job| {
+                    format!(
+                        "            Self::{}(_) => (5, const {{ &[Duration::from_secs(10), Duration::from_secs(60), Duration::from_secs(300)] }}),",
+                        job.variant
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "handle",
+            jobs.iter()
+                .map(|job| format!("            Self::{}(job) => job.handle(&context.db).await,", job.variant))
+                .collect(),
+        ),
+    ];
+
+    let mut contents = plan.read(QUEUE)?;
+    for (region, lines) in &regions {
+        let start = format!("// cleanstack:jobs:{region}:start");
+        let end = format!("// cleanstack:jobs:{region}:end");
+        match replace_region(&contents, &start, &end, lines) {
+            Some(replaced) => contents = replaced,
+            None if jobs.is_empty() => {}
+            None => {
+                return Err(format!(
+                    "`{QUEUE}` has no `{start}` … `{end}` markers for the consumer jobs `cleanstack sync` \
+                     writes there; add them where the `Job` enum and its matches list their variants \
+                     (the current template shows where), then run `cleanstack sync` again; nothing was written"
+                ));
+            }
+        }
+    }
+
+    let contents = formatted(plan, contents);
+    plan.write(QUEUE, contents);
+
+    Ok(warnings)
+}
+
+/// `contents` with the lines between the `start` and `end` marker lines replaced by
+/// `lines`, the markers kept; `None` when either marker is missing. rustfmt may pull
+/// the end marker onto the closing brace of a block arm (`} // cleanstack:jobs:…:end`);
+/// that brace belongs to the generated lines being replaced, so the marker is written
+/// back on its own line.
+fn replace_region(contents: &str, start: &str, end: &str, lines: &[String]) -> Option<String> {
+    let mut replaced = String::new();
+    let mut inside = false;
+    let mut seen = (false, false);
+    for line in contents.split_inclusive('\n') {
+        if line.trim() == start {
+            seen.0 = true;
+            inside = true;
+            replaced.push_str(line);
+            for replacement in lines {
+                replaced.push_str(replacement);
+                replaced.push('\n');
+            }
+        } else if line.trim() == end {
+            seen.1 = true;
+            inside = false;
+            replaced.push_str(line);
+        } else if inside && line.trim_end().ends_with(end) {
+            seen.1 = true;
+            inside = false;
+            let indent = &line[..line.len() - line.trim_start().len()];
+            replaced.push_str(indent);
+            replaced.push_str(end);
+            replaced.push('\n');
+        } else if !inside {
+            replaced.push_str(line);
+        }
+    }
+
+    (seen == (true, true)).then_some(replaced)
 }

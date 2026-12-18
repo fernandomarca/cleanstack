@@ -4,7 +4,7 @@
 
 Clean Architecture & DDD for Rust web frameworks: a CLI that creates projects and grows them one
 bounded context at a time, and the reference applications it learns from. It starts with
-[Laravel for Rust](https://laravel.com/rust/docs/0.x); other frameworks (Axum, Actix) may follow.
+[Laravel for Rust](https://laravel.com/rust/docs/0.x) by default, or on [Axum](https://docs.rs/axum) with `--framework axum` (ADR 0008: the same core and `/api` contract, SeaORM infrastructure, pages still to come); other frameworks (Actix) may follow.
 
 cleanstack is not affiliated with or endorsed by Laravel.
 

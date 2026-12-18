@@ -1,0 +1,69 @@
+//! {{context}}'s reaction to `{{source}}` v{{version}}, read through {{context}}'s own type: an
+//! anticorruption layer. It never imports the {{source_context}} context.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::inbox;
+use crate::outbox::OutboxMessage;
+use crate::queue::{self, Job};
+use crate::shared::{Database, Result};
+
+/// {{context}}'s view of the event. Add only the fields it needs, named as in the published payload
+/// (docs/context-map.md lists them): a field that the payload lacks fails the delivery.
+#[derive(Deserialize)]
+struct {{Event}} {}
+
+/// Queues the reaction to each `{{source}}` v{{version}} message, and ignores every other one.
+/// Dispatching happens inside the relay's transaction, so a queue that refuses the job fails
+/// the delivery and the relay retries the message.
+pub(crate) async fn consume(message: &OutboxMessage) -> Result<()> {
+    if (message.event_type.as_str(), message.event_version) != ("{{source}}", {{version}}) {
+        return Ok(());
+    }
+    let {{Event}} {} = message.read()?;
+
+    queue::dispatch(Job::{{Variant}}({{Job}} {
+        message_id: message.id,
+        correlation_id: message.correlation_id.clone(),
+    }))
+    .await?;
+
+    Ok(())
+}
+
+/// The reaction, run once per message however often the queue delivers it. `cleanstack sync`
+/// wires it into the queue's `Job` enum, under the name `{{context}}.{{job}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct {{Job}} {
+    /// The outbox message being consumed: the inbox's idempotency key. Add what the reaction needs.
+    pub message_id: Uuid,
+    /// The request that published the event, traced through the outbox into this job.
+    pub correlation_id: Option<String>,
+}
+
+impl {{Job}} {
+    pub(crate) async fn handle(&self, db: &Database) -> Result<()> {
+        let message_id = self.message_id;
+        let ran = inbox::once(
+            db,
+            "{{context}}.{{job}}",
+            message_id,
+            Box::pin(async move {
+                // Run one of {{context}}'s use cases here as `application::Actor::system()`,
+                // mapping its error with `crate::shared::from_application`: work that no
+                // person started.
+                tracing::info!(message = %message_id, "{{context}} reacted to {{source}}");
+
+                Ok(())
+            }),
+        )
+        .await?;
+
+        if !ran {
+            tracing::debug!(message = %message_id, "{{source}} already consumed; skipped");
+        }
+
+        Ok(())
+    }
+}

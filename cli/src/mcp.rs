@@ -95,7 +95,7 @@ struct NewProject {
     #[serde(default)]
     api: bool,
     /// The framework to build on: `laravel-rust` (the default) or `axum` (ADR 0008; the
-    /// foundation only, until phase 2).
+    /// same core and `/api` generators, pages in phase 3).
     #[serde(default = "laravel_rust")]
     framework: String,
     /// Where to create the project's directory; the client's project directory by default.
@@ -121,8 +121,9 @@ struct LayoutChange {
 
 #[tool_router]
 impl Server {
-    /// What a cleanstack project holds: its stack, layout, bounded contexts, aggregates with their
-    /// fields, and published events with who consumes them. Call it before generating.
+    /// What a cleanstack project holds: its framework, stack, generator capabilities, layout,
+    /// bounded contexts, aggregates with their fields, and published events with who consumes
+    /// them. Call it before generating.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     fn describe_project(&self, Parameters(call): Parameters<OnProject>) -> Reply<describe::Project> {
         describe::project(&project_root(call.root.as_deref())?).map(Json)
@@ -141,7 +142,8 @@ impl Server {
     }
 
     /// Generate the whole CRUD of an aggregate, from the domain to `/api/<aggregates>`, and its pages
-    /// with `inertia`: `aggregate` and `resource` in one go. The usual way to add an aggregate.
+    /// with `inertia` where they exist (Laravel for Rust full-stack): `aggregate` and `resource`
+    /// in one go. The usual way to add an aggregate.
     #[tool(annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false))]
     fn scaffold(&self, Parameters(call): Parameters<Call<ScaffoldArgs>>) -> Reply<Outcome> {
         call.generate(Generate::Scaffold)
@@ -187,8 +189,9 @@ impl Server {
         call.generate(Generate::Consumer)
     }
 
-    /// Rewrite the registries the CLI owns (outbox routing, `/api` routes, OpenAPI) from the folders
-    /// on disk. Needed only after adding, renaming or removing files by hand.
+    /// Rewrite the registries the CLI owns (outbox routing, `/api` routes, OpenAPI; on Axum also
+    /// the migration list and the queue's consumer jobs) from the folders on disk. Needed only
+    /// after adding, renaming or removing files by hand.
     #[tool(annotations(
         read_only_hint = false,
         destructive_hint = false,
@@ -218,10 +221,11 @@ impl Server {
 
 #[tool_handler(
     name = "cleanstack",
-    instructions = "Creates Laravel for Rust projects in a Clean Architecture and DDD layout, and grows them one \
-                    bounded context at a time. In a project, call `describe_project` first and read its AGENTS.md. \
-                    Generators never overwrite code; `dry_run` lists what they would write. They do not run \
-                    migrations or tests: follow the `next_steps` of each result."
+    instructions = "Creates cleanstack projects (Laravel for Rust by default, or Axum) in a Clean Architecture \
+                    and DDD layout, and grows them one bounded context at a time. In a project, call \
+                    `describe_project` first — it reports the framework and what the generators can do there — \
+                    and read its AGENTS.md. Generators never overwrite code; `dry_run` lists what they would \
+                    write. They do not run migrations or tests: follow the `next_steps` of each result."
 )]
 impl ServerHandler for Server {}
 

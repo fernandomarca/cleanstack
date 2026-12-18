@@ -1,0 +1,37 @@
+
+/// Stores {{aggregate}} events in the outbox, inside the use case's transaction, as the versioned
+/// types of `super::integration`.
+#[derive(Clone)]
+pub struct Outbox{{Aggregate}}Events {
+    db: Database,
+}
+
+impl Outbox{{Aggregate}}Events {
+    pub fn new(db: Database) -> Self {
+        Self { db }
+    }
+}
+
+impl application::ports::EventPublisher<domain::{{context}}::{{Aggregate}}Event> for Outbox{{Aggregate}}Events {
+    async fn publish(&self, events: Vec<domain::{{context}}::{{Aggregate}}Event>) -> Result<()> {
+        use super::integration::{ {{Aggregate}}CreatedV1, {{Aggregate}}RemovedV1, {{Aggregate}}UpdatedV1 };
+        use domain::{{context}}::{{Aggregate}}Event;
+
+        for event in events {
+            match event {
+                {{Aggregate}}Event::Created { id } => {
+                    crate::outbox::record(&self.db, &{{Aggregate}}CreatedV1 { id: id.value() }).await
+                }
+                {{Aggregate}}Event::Updated { id } => {
+                    crate::outbox::record(&self.db, &{{Aggregate}}UpdatedV1 { id: id.value() }).await
+                }
+                {{Aggregate}}Event::Removed { id } => {
+                    crate::outbox::record(&self.db, &{{Aggregate}}RemovedV1 { id: id.value() }).await
+                }
+            }
+            .map_err(infrastructure)?;
+        }
+
+        Ok(())
+    }
+}

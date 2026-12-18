@@ -1,0 +1,109 @@
+mod support;
+
+use serde_json::json;
+use support::{TestApp, seed_user};
+use uuid::Uuid;
+
+async fn created(app: &TestApp, token: &str) -> String {
+    let response = app
+        .post("/api/{{url}}", Some(token), json!({ {{sample_json}} }))
+        .await;
+    response.assert_created();
+
+    response.json()["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn {{aggregates}}_go_through_create_list_show_update_and_delete() {
+    let test = test_db_or_skip!();
+    let member = seed_user(&test.db, "Member", "member@example.test", "member").await;
+    let app = test.app();
+    let id = created(&app, &member.token).await;
+
+    app.get_as("/api/{{url}}", &member.token)
+        .await
+        .assert_ok()
+        .assert_json_path("total", 1)
+        .assert_json_path("data.0.id", id.as_str());
+    app.get_as(&format!("/api/{{url}}/{id}"), &member.token)
+        .await
+        .assert_ok()
+        .assert_json_path("version", 1);
+    app.put(
+        &format!("/api/{{url}}/{id}"),
+        Some(&member.token),
+        json!({ {{changed_json}}, "expected_version": 1 }),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("{{first_field}}", {{first_changed_json}})
+    .assert_json_path("version", 2);
+    app.delete(&format!("/api/{{url}}/{id}?expected_version=2"), Some(&member.token))
+        .await
+        .assert_no_content();
+    app.get_as(&format!("/api/{{url}}/{id}"), &member.token)
+        .await
+        .assert_not_found();
+
+    test.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_stale_version_is_refused_with_a_conflict() {
+    let test = test_db_or_skip!();
+    let member = seed_user(&test.db, "Member", "member@example.test", "member").await;
+    let app = test.app();
+    let id = created(&app, &member.token).await;
+
+    app.put(
+        &format!("/api/{{url}}/{id}"),
+        Some(&member.token),
+        json!({ {{changed_json}}, "expected_version": 7 }),
+    )
+    .await
+    .assert_status(axum::http::StatusCode::CONFLICT)
+    .assert_json_path("code", "conflict.stale_version");
+    app.delete(&format!("/api/{{url}}/{id}?expected_version=7"), Some(&member.token))
+        .await
+        .assert_status(axum::http::StatusCode::CONFLICT);
+
+    test.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_unknown_{{aggregate}}_is_not_found() {
+    let test = test_db_or_skip!();
+    let member = seed_user(&test.db, "Member", "member@example.test", "member").await;
+
+    test.app()
+        .get_as(&format!("/api/{{url}}/{}", Uuid::from_u128(1)), &member.token)
+        .await
+        .assert_not_found()
+        .assert_json_path("code", "not_found");
+
+    test.cleanup().await;
+}
+{{#required}}
+
+#[tokio::test]
+async fn missing_fields_are_refused() {
+    let test = test_db_or_skip!();
+    let member = seed_user(&test.db, "Member", "member@example.test", "member").await;
+
+    test.app()
+        .post("/api/{{url}}", Some(&member.token), json!({}))
+        .await
+        .assert_invalid(&[{{required_fields}}]);
+
+    test.cleanup().await;
+}
+{{/required}}
+
+#[tokio::test]
+async fn guests_are_refused() {
+    let test = test_db_or_skip!();
+
+    test.app().get("/api/{{url}}").await.assert_unauthorized();
+
+    test.cleanup().await;
+}

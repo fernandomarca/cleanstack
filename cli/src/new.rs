@@ -102,14 +102,11 @@ pub fn project(parent: &Path, name: &str, api: bool, framework: &str) -> Result<
     fs::write(root.join("cleanstack.toml"), crate::layout::new_project(api, framework))
         .map_err(|error| format!("cleanstack.toml: {error}"))?;
 
-    // The registries list what this project holds, so they are written for it, not copied. The
-    // Axum foundation has no registries yet (ADR 0008, phase 2).
-    let mut warnings = Vec::new();
-    if framework != "axum" {
-        let mut plan = crate::plan::Plan::new(root.to_path_buf());
-        crate::sync::sync(&mut plan)?;
-        warnings = plan.apply()?;
-    }
+    // The registries list what this project holds, so they are written for it, not copied:
+    // `sync` rewrites them from the folders, on either framework (ADR 0008).
+    let mut plan = crate::plan::Plan::new(root.to_path_buf());
+    crate::sync::sync(&mut plan)?;
+    let mut warnings = plan.apply()?;
 
     // Skipped code may drop a dependency of the project's own crates: refresh only their entries,
     // keeping every other version, so `--locked` builds (the Dockerfile) work from the start...
@@ -136,14 +133,20 @@ pub fn project(parent: &Path, name: &str, api: bool, framework: &str) -> Result<
     let version = if root.join(".git").exists() { "" } else { "git init\n  " };
     let next_steps = if framework == "axum" {
         format!(
-            "Created `{name}` on Axum: the foundation spike of ADR 0008 (configuration, the SeaORM \
-             connection, `/api/health`, OpenAPI at `/docs`).\n\n\
+            "Created `{name}` on Axum (ADR 0008): the `identity` context over HTTP — users, \
+             bearer tokens, OpenAPI at `/docs` while APP_ENV=local — on the same core a Laravel \
+             for Rust project gets.\n\n\
              Next steps:\n  \
              {enter}{version}\
-             cp .env.example .env\n  \
-             cargo run                  (http://127.0.0.1:8000/api/health and /docs)\n\n\
-             `DATABASE_URL` is optional until the first context needs a database. The generators \
-             arrive in phase 2, with the `identity` context."
+             cp .env.example .env && docker compose up -d\n  \
+             cargo run -- migrate && cargo run -- db:seed\n  \
+             cargo run                  (http://127.0.0.1:8000/api/health and /docs)\n  \
+             cargo run -- queue:work    (in another terminal; schedule:work beside it)\n  \
+             cargo run -- user:token test@example.com   (a token for the seeded admin)\n\n\
+             Without `DATABASE_URL` the application still answers health and version; the \
+             routes that need the database answer 503.\n\
+             Grow it with `cleanstack g context <context>` and `cleanstack g scaffold <aggregate> -c <context>`; \
+             pages (`--inertia`) arrive in phase 3 of ADR 0008."
         )
     } else if api {
         format!(

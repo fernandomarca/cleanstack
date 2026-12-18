@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use heck::ToSnakeCase;
 
 use crate::fields::{Field, Fields};
-use crate::layout;
+use crate::layout::{self, Framework};
 use crate::names::Names;
 use crate::plan::Plan;
 
@@ -18,8 +18,15 @@ const INFRASTRUCTURE: &str = "core/infrastructure/src";
 pub struct Project {
     /// The project's root directory.
     root: PathBuf,
-    /// `full` (pages and `/api`) or `api` (only `/api`: no `inertia`).
+    /// The framework it is built on (ADR 0008): `laravel-rust` or `axum`. The generators
+    /// and `sync` dispatch on it; the core they write is the same.
+    framework: &'static str,
+    /// `full` (pages and `/api`) or `api` (only `/api`: no `inertia`). An Axum `full`
+    /// project still serves only its `/api` until phase 3: see `capabilities`.
     stack: &'static str,
+    /// What the generators can do in this project today: the `/api` generators and `sync`
+    /// on either framework, plus `inertia` (pages) only where they exist.
+    capabilities: Vec<&'static str>,
     /// The layout of its generated code; null when the project does not record one.
     layout: Option<u32>,
     /// The layout this CLI generates. Generators refuse an older one: see `upgrade_notes`.
@@ -73,9 +80,26 @@ pub fn project(root: &Path) -> Result<Project, String> {
         .map(|context| describe(&plan, context, &consumers))
         .collect::<Result<_, String>>()?;
 
+    let framework = Framework::of(root);
+    let mut capabilities = vec![
+        "context",
+        "aggregate",
+        "scaffold",
+        "resource",
+        "use_case",
+        "event",
+        "consumer",
+        "sync",
+    ];
+    if framework.has_pages(root) {
+        capabilities.push("inertia");
+    }
+
     Ok(Project {
         root: root.to_path_buf(),
+        framework: framework.name(),
         stack: if layout::is_api(root) { "api" } else { "full" },
+        capabilities,
         layout: layout::of(root)?,
         current_layout: layout::CURRENT,
         contexts,

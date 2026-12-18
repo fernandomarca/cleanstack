@@ -1,0 +1,65 @@
+# Local development services only. The credentials below are not secrets: never reuse them
+# outside your machine.
+services:
+    postgres:
+        image: postgres:18-alpine
+        environment:
+            POSTGRES_PASSWORD: postgres
+            POSTGRES_DB: axum_clean
+        ports:
+            - '5432:5432'
+        volumes:
+            - postgres:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-U', 'postgres']
+            interval: 5s
+            retries: 10
+
+    redis:
+        image: redis:7-alpine
+        ports:
+            - '6379:6379'
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            retries: 10
+
+    # The production image, run locally: `docker compose --profile app up --build`.
+    migrate: &app
+        profiles: [app]
+        build: .
+        image: axum-clean
+        command: ['migrate', '--force']
+        environment:
+            APP_ENV: production
+            APP_URL: http://localhost:8000
+            DATABASE_URL: postgres://postgres:postgres@postgres:5432/axum_clean
+            REDIS_URL: redis://redis:6379
+            QUEUE_CONNECTION: redis
+            MAIL_MAILER: log
+        depends_on:
+            postgres: { condition: service_healthy }
+            redis: { condition: service_healthy }
+
+    web:
+        <<: *app
+        command: []
+        ports:
+            - '8000:8000'
+        depends_on:
+            migrate: { condition: service_completed_successfully }
+
+    worker:
+        <<: *app
+        command: ['queue:work']
+        depends_on:
+            migrate: { condition: service_completed_successfully }
+
+    scheduler:
+        <<: *app
+        command: ['schedule:work']
+        depends_on:
+            migrate: { condition: service_completed_successfully }
+
+volumes:
+    postgres:

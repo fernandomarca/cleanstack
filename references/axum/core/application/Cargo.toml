@@ -1,0 +1,21 @@
+[package]
+name = "application"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+# Exposes in-memory fakes and port contract tests to other crates' test suites...
+testing = []
+
+[dependencies]
+domain.workspace = true
+jiff.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

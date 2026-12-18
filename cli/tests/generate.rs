@@ -840,6 +840,404 @@ fn a_use_case_needs_an_existing_context() {
     assert!(stderr(&output).contains("cleanstack g context billing"));
 }
 
+/// The few files the generators and `sync` read in an Axum project: the `identity`
+/// foundation's shape, with the queue's job markers and a migration.
+fn axum_project(stack: &str) -> TempDir {
+    let root = tempfile::tempdir().unwrap();
+
+    let toml = format!("framework = \"axum\"\nstack = \"{stack}\"\nlayout = 2\n");
+    for (file, contents) in [
+        ("cleanstack.toml", toml.as_str()),
+        ("core/domain/src/lib.rs", "pub mod identity;\npub mod shared;\n"),
+        ("core/application/src/lib.rs", "pub mod identity;\npub mod ports;\n"),
+        (
+            "core/domain/Cargo.toml",
+            "[package]\nname = \"domain\"\n\n[dependencies]\nuuid.workspace = true\n",
+        ),
+        (
+            "core/infrastructure/src/lib.rs",
+            "pub mod identity;\npub mod inbox;\npub mod outbox;\npub mod queue;\npub mod shared;\n\nmod registry;\n",
+        ),
+        ("core/infrastructure/src/identity/mod.rs", "mod delivery;\n"),
+        (
+            "core/infrastructure/src/identity/delivery.rs",
+            "pub(crate) async fn deliver(db: &Database, message: &OutboxMessage) {}\n",
+        ),
+        ("core/infrastructure/src/outbox/mod.rs", "pub fn relay() {}\n"),
+        ("core/infrastructure/src/inbox/mod.rs", "pub fn once() {}\n"),
+        (
+            "core/infrastructure/src/queue/mod.rs",
+            "pub enum Job {\n    // cleanstack:jobs:variants:start\n    // cleanstack:jobs:variants:end\n}\n\
+             impl Job {\n    fn name(&self) {\n        match self {\n            // cleanstack:jobs:names:start\n            // cleanstack:jobs:names:end\n        }\n    }\n    \
+             fn correlation_id(&self) {\n        match self {\n            // cleanstack:jobs:correlation:start\n            // cleanstack:jobs:correlation:end\n        }\n    }\n    \
+             fn set_correlation_id(&mut self) {\n        match self {\n            // cleanstack:jobs:set-correlation:start\n            // cleanstack:jobs:set-correlation:end\n        }\n    }\n    \
+             fn policy(&self) {\n        match self {\n            // cleanstack:jobs:policy:start\n            // cleanstack:jobs:policy:end\n        }\n    }\n    \
+             fn handle(&self) {\n        match self {\n            // cleanstack:jobs:handle:start\n            // cleanstack:jobs:handle:end\n        }\n    }\n}\n",
+        ),
+        ("core/infrastructure/src/shared/mod.rs", "pub struct Database;\n"),
+        (
+            "src/use_cases/mod.rs",
+            "pub mod identity;\n\npub type Transaction = SeaOrmUnitOfWork;\n",
+        ),
+        ("src/http/handlers/mod.rs", "pub mod api;\npub mod health;\n"),
+        ("src/http/handlers/api/mod.rs", "pub mod identity;\npub mod tokens;\n"),
+        ("src/http/handlers/api/identity/mod.rs", "pub mod users;\n"),
+        (
+            "src/http/handlers/api/identity/users/mod.rs",
+            "pub mod handlers;\npub mod openapi;\npub mod routes;\n",
+        ),
+        (
+            "src/http/handlers/api/identity/users/handlers.rs",
+            "pub async fn index() {}\n",
+        ),
+        (
+            "src/http/handlers/api/identity/users/routes.rs",
+            "pub fn routes() -> Router<AppState> {\n    Router::new()\n        .route(\"/users\", get(handlers::index).post(handlers::store))\n        .route(\"/users/{user}\", get(handlers::show).put(handlers::update).delete(handlers::destroy))\n}\n",
+        ),
+        ("src/http/handlers/api/identity/users/openapi.rs", "pub struct Api;\n"),
+        (
+            "migration/src/m00010101_000000_create_users_table.rs",
+            "pub struct Migration;\n",
+        ),
+        ("migration/src/lib.rs", "// the migrator\n"),
+        (
+            "docs/glossary.md",
+            "# Glossary\n\n## Identity context\n\n| Term | Meaning | In code |\n| --- | --- | --- |\n| User | Someone. | `domain::identity::User` |\n",
+        ),
+        (
+            "docs/glossary.pt-BR.md",
+            "# Glossário\n\n## Contexto identity\n\n| Termo (código) | Significado | No código |\n| --- | --- | --- |\n",
+        ),
+        (
+            "docs/context-map.md",
+            "# Context map\n\n## Published events\n\n| Event | Version | Payload | Reactions |\n| --- | --- | --- | --- |\n| `identity.user_removed` | 1 | `user_id`, `by` | audit listener (identity) |\n",
+        ),
+        (
+            "docs/context-map.pt-BR.md",
+            "# Context map\n\n## Eventos publicados\n\n| Evento | Versão | Payload | Reações |\n| --- | --- | --- | --- |\n",
+        ),
+    ] {
+        write(root.path(), file, contents);
+    }
+
+    root
+}
+
+#[test]
+fn an_axum_scaffold_generates_seaorm_adapters_a_migration_and_the_api_unit() {
+    let project = axum_project("api");
+    let root = project.path();
+
+    let output = succeeds(
+        root,
+        &[
+            "g",
+            "scaffold",
+            "invoice",
+            "-c",
+            "billing",
+            "number",
+            "notes:text?",
+            "total:int",
+            "paid:bool",
+            "due_on:date?",
+            "customer_id:uuid",
+        ],
+    );
+
+    assert!(stdout(&output).contains("cargo run -- migrate"), "{}", stdout(&output));
+    // The core is the shared one.
+    assert!(read(root, "core/domain/src/billing/invoice.rs").contains("pub struct Invoice {"));
+    assert!(read(root, "core/application/src/billing/create_invoice.rs").contains("pub struct CreateInvoiceCommand"));
+
+    let adapters = read(root, "core/infrastructure/src/billing/invoice.rs");
+    assert!(adapters.contains("#[sea_orm(table_name = \"invoices\")]"), "{adapters}");
+    assert!(adapters.contains("pub struct SeaOrmInvoiceRepository {"));
+    assert!(adapters.contains("pub struct SeaOrmInvoiceQueries {"));
+    assert!(adapters.contains("pub struct OutboxInvoiceEvents {"));
+    assert!(adapters.contains("crate::outbox::record(&self.db, &InvoiceCreatedV1 { id: id.value() })"));
+    assert!(adapters.contains("pub due_on: Option<Date>,"));
+    assert!(!adapters.contains("laravel"), "no Laravel code: {adapters}");
+    let module = read(root, "core/infrastructure/src/billing/mod.rs");
+    for export in [
+        "InvoiceModel",
+        "SeaOrmInvoiceQueries",
+        "SeaOrmInvoiceRepository",
+        "OutboxInvoiceEvents",
+    ] {
+        assert!(module.contains(export), "{export} is exported: {module}");
+    }
+
+    let migrations: Vec<String> = fs::read_dir(root.join("migration/src"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains("create_invoices_table"))
+        .collect();
+    assert_eq!(migrations.len(), 1, "{migrations:?}");
+    assert!(migrations[0].starts_with('m'), "{}", migrations[0]);
+    let migration = read(root, &format!("migration/src/{}", migrations[0]));
+    assert!(migration.contains(".col(string_len(\"number\", 255))"), "{migration}");
+    assert!(migration.contains(".col(date_null(\"due_on\"))"), "{migration}");
+    assert!(migration.contains("impl MigrationTrait for Migration"));
+    let migrator = read(root, "migration/src/lib.rs");
+    assert!(
+        migrator.contains(&format!("mod {};", migrations[0].trim_end_matches(".rs"))),
+        "{migrator}"
+    );
+    assert!(
+        migrator.contains("m00010101_000000_create_users_table::Migration"),
+        "the foundation stays: {migrator}"
+    );
+
+    let composition = read(root, "src/use_cases/billing.rs");
+    assert!(
+        composition.contains("pub fn create_invoice(\n    db: &infrastructure::shared::Database,"),
+        "{composition}"
+    );
+    assert!(composition.contains("infrastructure::billing::OutboxInvoiceEvents::new(db.clone())"));
+    assert!(composition.contains("super::transaction(db)"));
+
+    let unit = "src/http/handlers/api/billing/invoices";
+    let handlers = read(root, &format!("{unit}/handlers.rs"));
+    assert!(handlers.contains("operation_id = \"invoices.store\""));
+    assert!(handlers.contains("Validated(input): Validated<NewInvoice>"));
+    assert!(handlers.contains("#[validate(required, length(min = 1, max = 255))]"));
+    assert!(handlers.contains("pub due_on: Option<jiff::civil::Date>,"));
+    assert!(!handlers.contains("laravel"), "no Laravel code: {handlers}");
+    let routes = read(root, &format!("{unit}/routes.rs"));
+    assert!(
+        routes.contains(".route(\"/invoices\", get(handlers::index).post(handlers::store))"),
+        "{routes}"
+    );
+    assert!(read(root, &format!("{unit}/openapi.rs")).contains("pub struct Api;"));
+    assert!(read(root, "tests/invoices.rs").contains("test_db_or_skip!()"));
+
+    let registry = read(root, HTTP_REGISTRY);
+    assert!(
+        registry.contains(".merge(api::billing::invoices::routes::routes())"),
+        "{registry}"
+    );
+    assert!(
+        registry.contains(".merge(api::identity::users::routes::routes())"),
+        "existing units stay: {registry}"
+    );
+    assert!(registry.contains("(\"post\", \"/api/invoices\")"), "{registry}");
+    assert!(
+        registry.contains("(\"delete\", \"/api/invoices/{invoice}\")"),
+        "{registry}"
+    );
+    assert!(registry.contains("(\"get\", \"/api/users/{user}\")"), "{registry}");
+    assert!(
+        registry.contains(".merge_from(api::billing::invoices::openapi::Api::openapi())"),
+        "{registry}"
+    );
+
+    let outbox = read(root, OUTBOX_REGISTRY);
+    assert!(
+        outbox.contains("Some((\"billing\", _)) => crate::billing::deliver(message).await,"),
+        "{outbox}"
+    );
+    assert!(
+        outbox.contains("Some((\"identity\", _)) => crate::identity::deliver(db, message).await,"),
+        "a hand-written delivery keeps its signature: {outbox}"
+    );
+
+    // The glossary and the context map follow, in both languages.
+    assert!(
+        read(root, "docs/glossary.md")
+            .contains("| Invoice | _Describe it in the business's words._ | `domain::billing::Invoice` |")
+    );
+    assert!(read(root, "docs/glossary.pt-BR.md").contains("## Contexto billing"));
+    assert!(read(root, "docs/context-map.md").contains("| `billing.invoice_created` | 1 | `id` | — |"));
+    assert!(read(root, "docs/context-map.pt-BR.md").contains("| `billing.invoice_created` | 1 | `id` | — |"));
+}
+
+#[test]
+fn an_axum_aggregate_may_keep_its_events_out_of_the_outbox_and_joins_an_existing_context() {
+    let project = axum_project("api");
+    let root = project.path();
+    succeeds(root, &["g", "aggregate", "invoice", "-c", "billing"]);
+
+    succeeds(
+        root,
+        &[
+            "g",
+            "aggregate",
+            "parcel",
+            "-c",
+            "billing",
+            "--events",
+            "none",
+            "weight:int",
+        ],
+    );
+
+    let adapters = read(root, "core/infrastructure/src/billing/parcel.rs");
+    assert!(!adapters.contains("OutboxParcelEvents"), "{adapters}");
+    assert!(read(root, "src/use_cases/billing.rs").contains("infrastructure::shared::DiscardEvents"));
+    assert_eq!(count(root, "core/domain/src/lib.rs", "pub mod billing;"), 1);
+    assert_eq!(
+        read(root, OUTBOX_REGISTRY).matches("\"billing\"").count(),
+        1,
+        "routed once"
+    );
+}
+
+#[test]
+fn axum_pages_are_refused_until_phase_3_but_the_api_generates_in_a_full_stack_project() {
+    for stack in ["api", "full"] {
+        let project = axum_project(stack);
+        let root = project.path();
+
+        let refused = cleanstack(root, &["g", "scaffold", "invoice", "-c", "billing", "--inertia"]);
+        assert!(!refused.status.success(), "{stack}");
+        assert!(
+            stderr(&refused).contains("phase 3 of ADR 0008"),
+            "{stack}: {}",
+            stderr(&refused)
+        );
+        assert!(
+            !root.join("core/domain/src/billing").exists(),
+            "{stack}: nothing was written"
+        );
+
+        // Without pages, the same scaffold works whatever the stack records: an Axum
+        // full-stack project starts from the API foundation until phase 3.
+        succeeds(root, &["g", "scaffold", "invoice", "-c", "billing"]);
+        assert!(
+            root.join("src/http/handlers/api/billing/invoices/handlers.rs")
+                .is_file(),
+            "{stack}"
+        );
+    }
+}
+
+#[test]
+fn an_axum_consumer_is_wired_into_the_queue_and_the_registries() {
+    let project = axum_project("api");
+    let root = project.path();
+    succeeds(root, &["g", "context", "shipping"]);
+    succeeds(root, &["g", "event", "invoice_paid", "-c", "shipping"]);
+
+    succeeds(root, &["g", "consumer", "shipping", "--on", "billing.invoice_paid"]);
+    succeeds(root, &["g", "consumer", "shipping", "--on", "identity.user_removed"]);
+
+    let consumer = read(
+        root,
+        "core/infrastructure/src/shipping/consumers/billing_invoice_paid.rs",
+    );
+    assert!(consumer.contains("(\"billing.invoice_paid\", 1)"), "{consumer}");
+    assert!(
+        consumer.contains("Job::ShippingOnBillingInvoicePaid(OnBillingInvoicePaid {"),
+        "{consumer}"
+    );
+    assert!(consumer.contains("inbox::once(") && consumer.contains("\"shipping.on_billing_invoice_paid\""));
+    assert!(!consumer.contains("domain::billing") && !consumer.contains("crate::billing"));
+    assert!(root.join("tests/shipping_on_billing_invoice_paid.rs").is_file());
+
+    let module = read(root, "core/infrastructure/src/shipping/consumers/mod.rs");
+    assert!(
+        module.contains("billing_invoice_paid::consume(message).await?;"),
+        "{module}"
+    );
+    assert!(
+        module.contains("identity_user_removed::consume(message).await?;"),
+        "{module}"
+    );
+    assert!(read(root, OUTBOX_REGISTRY).contains("crate::shipping::consume(message).await?;"));
+
+    let queue = read(root, "core/infrastructure/src/queue/mod.rs");
+    assert!(
+        queue.contains("#[serde(rename = \"shipping.on_billing_invoice_paid\")]"),
+        "{queue}"
+    );
+    assert!(
+        queue.contains("crate::shipping::consumers::billing_invoice_paid::OnBillingInvoicePaid"),
+        "{queue}"
+    );
+    assert!(
+        queue.contains("Self::ShippingOnIdentityUserRemoved(job) => job.handle(&context.db).await,"),
+        "{queue}"
+    );
+    assert!(
+        queue.contains("Self::ShippingOnBillingInvoicePaid(_) => (") && queue.contains("const {"),
+        "{queue}"
+    );
+
+    // Sync is idempotent, and removing a consumer removes its job.
+    let again = succeeds(root, &["sync", "--dry-run"]);
+    assert!(stdout(&again).contains("nothing to change"), "{}", stdout(&again));
+    fs::remove_file(root.join("core/infrastructure/src/shipping/consumers/billing_invoice_paid.rs")).unwrap();
+    succeeds(root, &["sync"]);
+    assert!(!read(root, "core/infrastructure/src/queue/mod.rs").contains("OnBillingInvoicePaid"));
+}
+
+#[test]
+fn an_axum_queue_without_job_markers_is_refused_with_what_to_add() {
+    let project = axum_project("api");
+    let root = project.path();
+    write(root, "core/infrastructure/src/queue/mod.rs", "pub enum Job {}\n");
+    succeeds(root, &["sync"]);
+
+    succeeds(root, &["g", "context", "shipping"]);
+    let refused = cleanstack(root, &["g", "consumer", "shipping", "--on", "billing.invoice_paid"]);
+
+    assert!(!refused.status.success());
+    assert!(
+        stderr(&refused).contains("cleanstack:jobs:variants:start"),
+        "{}",
+        stderr(&refused)
+    );
+    assert!(
+        !root.join("core/infrastructure/src/shipping/consumers").exists(),
+        "nothing was written"
+    );
+}
+
+#[test]
+fn an_axum_use_case_and_event_follow_the_framework() {
+    let project = axum_project("api");
+    let root = project.path();
+    succeeds(root, &["g", "context", "billing"]);
+
+    let output = succeeds(root, &["g", "use-case", "approve_invoice", "-c", "billing"]);
+    assert!(
+        stdout(&output).contains("use_cases::billing::approve_invoice(&db)"),
+        "{}",
+        stdout(&output)
+    );
+    succeeds(root, &["g", "use-case", "find_invoices", "-c", "billing", "--query"]);
+    let composition = read(root, "src/use_cases/billing.rs");
+    assert!(
+        composition.contains("pub fn approve_invoice(\n    db: &infrastructure::shared::Database,"),
+        "{composition}"
+    );
+    assert!(composition.contains("pub fn find_invoices()"), "{composition}");
+
+    let output = succeeds(root, &["g", "event", "invoice_paid", "-c", "billing"]);
+    assert!(
+        stdout(&output).contains("crate::outbox::record(&self.db, &InvoicePaidV1 { id })"),
+        "{}",
+        stdout(&output)
+    );
+    assert!(read(root, "core/infrastructure/src/billing/delivery.rs").contains("deliver(message: &OutboxMessage)"));
+    assert!(read(root, OUTBOX_REGISTRY).contains("Some((\"billing\", _))"));
+}
+
+#[test]
+fn axum_sync_rewrites_the_registries_and_changes_nothing_when_in_step() {
+    let project = axum_project("api");
+    let root = project.path();
+
+    succeeds(root, &["sync"]);
+
+    let registry = read(root, HTTP_REGISTRY);
+    assert!(registry.contains("(\"put\", \"/api/users/{user}\")"), "{registry}");
+    assert!(read(root, "migration/src/lib.rs").contains("mod m00010101_000000_create_users_table;"));
+    let again = succeeds(root, &["sync", "--dry-run"]);
+    assert!(stdout(&again).contains("nothing to change"), "{}", stdout(&again));
+}
+
 /// Generates into a copy of this repository and compiles the result. Slow, so CI runs it apart:
 /// `cargo test -p cleanstack -- --ignored`.
 #[test]
@@ -914,6 +1312,78 @@ fn generated_code_compiles_and_passes_its_tests() {
             .status()
             .unwrap();
         assert!(status.success(), "cargo {args:?} failed on the generated code");
+    }
+}
+
+/// The Axum twin of the test above (ADR 0008, phase 2): generates into a copy of the Axum
+/// reference — a scaffold with every field kind in a new context, an aggregate joining it,
+/// one in an existing context without the outbox, a resource, use cases, an event and
+/// consumers — and compiles and tests the result. The database suites run for real when
+/// `TEST_DATABASE_URL`/`TEST_REDIS_URL` are set, as in the reference itself.
+#[test]
+#[ignore = "copies the repository and compiles it"]
+fn generated_axum_code_compiles_and_passes_its_tests() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../references/axum");
+    let copy = tempfile::tempdir().unwrap();
+    copy_project(&workspace, copy.path());
+    write(
+        copy.path(),
+        "cleanstack.toml",
+        "framework = \"axum\"\nstack = \"api\"\nlayout = 2\n",
+    );
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| workspace.join("target"), PathBuf::from);
+
+    for args in [
+        &["g", "context", "shipping"][..],
+        &[
+            "g",
+            "scaffold",
+            "invoice",
+            "-c",
+            "billing",
+            "number",
+            "notes:text?",
+            "total:int",
+            "paid:bool",
+            "due_on:date?",
+            "customer_id:uuid",
+        ],
+        &["g", "aggregate", "credit_note", "-c", "billing"],
+        &[
+            "g",
+            "aggregate",
+            "parcel",
+            "-c",
+            "shipping",
+            "--events",
+            "none",
+            "weight:int",
+            "fragile:bool?",
+        ],
+        &["g", "resource", "credit_note", "-c", "billing"],
+        &["g", "resource", "parcel", "-c", "shipping", "--flat"],
+        &["g", "use-case", "approve_invoice", "-c", "billing"],
+        &["g", "use-case", "find_invoices", "-c", "billing", "--query"],
+        &["g", "event", "invoice_paid", "-c", "billing"],
+        &["g", "event", "invoice_paid", "-c", "billing", "--version", "2"],
+        &["g", "consumer", "shipping", "--on", "billing.invoice_paid"],
+        &["g", "consumer", "shipping", "--on", "identity.user_removed"],
+        &["sync"],
+    ] {
+        succeeds(copy.path(), args);
+    }
+
+    for args in [
+        &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"][..],
+        &["test", "--workspace"],
+    ] {
+        let status = Command::new(env!("CARGO"))
+            .args(args)
+            .current_dir(copy.path())
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "cargo {args:?} failed on the generated Axum code");
     }
 }
 

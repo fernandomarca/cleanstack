@@ -1,0 +1,40 @@
+mod support;
+
+use infrastructure::{{context}}::consumers::{{file}}::{{Job}};
+use infrastructure::mail::Mailer;
+use infrastructure::queue::{self, Job, JobContext, Queue};
+use uuid::Uuid;
+
+#[tokio::test]
+async fn {{context}}_reacts_once_to_each_{{event}}_message() {
+    let test = test_db_or_skip!();
+    let message_id = Uuid::from_u128(1);
+    let reaction = || {
+        Job::{{Variant}}({{Job}} {
+            message_id,
+            correlation_id: None,
+        })
+    };
+    let context = JobContext {
+        db: test.db.clone(),
+        mailer: Mailer::fake(),
+        app_name: "test".to_owned(),
+        queue: Queue::memory(),
+    };
+
+    queue::execute(reaction(), &context).await.unwrap();
+    queue::execute(reaction(), &context).await.unwrap();
+
+    // The inbox remembers the message, so a third run would skip its work.
+    let ran = infrastructure::inbox::once(
+        &test.db,
+        "{{context}}.{{job}}",
+        message_id,
+        Box::pin(async { Ok(()) }),
+    )
+    .await
+    .unwrap();
+    assert!(!ran, "the reaction ran once per message");
+
+    test.cleanup().await;
+}

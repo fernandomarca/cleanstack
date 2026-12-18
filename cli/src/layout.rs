@@ -9,7 +9,7 @@ use std::path::Path;
 pub const CURRENT: u32 = 2;
 
 /// The frameworks this CLI generates for; a project records its own in `framework`.
-pub const FRAMEWORKS: [&str; 1] = ["laravel-rust"];
+pub const FRAMEWORKS: [&str; 2] = ["laravel-rust", "axum"];
 
 const FILE: &str = "cleanstack.toml";
 
@@ -96,14 +96,20 @@ pub fn is_api(root: &Path) -> bool {
         .is_some_and(|stack| stack.trim_matches('"') == "api")
 }
 
+/// The framework the project records, when it records one.
+pub fn framework(root: &Path) -> Option<String> {
+    let contents = fs::read_to_string(root.join(FILE)).ok()?;
+    value(&contents, "framework").map(|framework| framework.trim_matches('"').to_owned())
+}
+
 /// The contents of a new project's `cleanstack.toml`.
-pub fn new_project(api: bool) -> String {
+pub fn new_project(api: bool, framework: &str) -> String {
     format!(
         "# Written by `cleanstack new` (ADR 0004): the CLI that created this project, its stack (ADR 0006), and\n\
          # the layout of the code it generates. `cleanstack upgrade` explains how to move to a newer layout.\n\
          template = \"{}\"\nframework = \"{}\"\nstack = \"{}\"\nlayout = {CURRENT}\n",
         env!("CARGO_PKG_VERSION"),
-        FRAMEWORKS[0],
+        framework,
         if api { "api" } else { "full" }
     )
 }

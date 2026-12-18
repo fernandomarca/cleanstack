@@ -4,10 +4,11 @@ A monorepo: the `cleanstack` CLI and the reference applications it generates pro
 
 - `cli/` — the CLI (own Cargo workspace). Templates: `cli/templates/core/` (domain and application, framework-free), `cli/templates/<framework>/` (infrastructure, HTTP edge, pages, the project template and its `template.manifest`). Its build script assembles the project template from `references/<framework>/`.
 - `references/laravel-rust/` — the Laravel for Rust reference (own Cargo workspace, own `AGENTS.md`: read it before changing that code). Lines between `cleanstack:skip:start` and `cleanstack:skip:end` stay out of new projects.
+- `references/axum/` — the Axum reference (ADR 0008), still the phase 1 foundation spike: no contexts or generators yet, and `cleanstack g` refuses Axum projects until phase 2.
 
 ## Commands
 
-- Reference: `cd references/laravel-rust && cargo test --workspace` (PostgreSQL), `cargo clippy --workspace --all-targets -- -D warnings`, `npm run check`.
+- Reference: `cd references/laravel-rust && cargo test --workspace` (PostgreSQL), `cargo clippy --workspace --all-targets -- -D warnings`, `npm run check`. Axum reference: `cd references/axum && cargo test`, same clippy.
 - CLI: `cd cli && cargo test`; end to end (generates into copies of the reference and compiles them, PostgreSQL): `cargo test -- --ignored`.
 - After changing the reference, run the CLI's end-to-end tests: they are what keeps templates and reference in step.
 

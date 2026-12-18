@@ -81,6 +81,10 @@ struct OnProject {
     root: Option<PathBuf>,
 }
 
+fn laravel_rust() -> String {
+    "laravel-rust".to_owned()
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NewProject {
@@ -90,6 +94,10 @@ struct NewProject {
     /// Only an API: no pages, session login or frontend toolchain.
     #[serde(default)]
     api: bool,
+    /// The framework to build on: `laravel-rust` (the default) or `axum` (ADR 0008; the
+    /// foundation only, until phase 2).
+    #[serde(default = "laravel_rust")]
+    framework: String,
     /// Where to create the project's directory; the client's project directory by default.
     parent: Option<PathBuf>,
 }
@@ -129,7 +137,7 @@ impl Server {
         if !parent.is_dir() {
             return Err(format!("`{}` is not a directory", parent.display()));
         }
-        new::project(&parent, &call.name, call.api).map(Json)
+        new::project(&parent, &call.name, call.api, &call.framework).map(Json)
     }
 
     /// Generate the whole CRUD of an aggregate, from the domain to `/api/<aggregates>`, and its pages

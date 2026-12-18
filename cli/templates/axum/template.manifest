@@ -1,0 +1,19 @@
+# What `cleanstack new --framework axum` copies into a new project (ADR 0008), relative to
+# `references/axum/`. Same rules as the Laravel for Rust manifest: only what is listed here goes
+# in, `cleanstack:skip` blocks stay out, and [forbid] words must not survive in copied code.
+# There is no [web] section yet: the full stack (Inertia) is phase 3, so `--api` and full-stack
+# Axum projects start from the same foundation. `cli/templates/axum/project/` adds the files
+# written for new projects (the READMEs).
+
+[include]
+.env.example
+.gitignore
+Cargo.lock
+Cargo.toml
+README.md
+README.pt-BR.md
+rustfmt.toml
+src
+tests
+
+[forbid]

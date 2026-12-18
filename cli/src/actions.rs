@@ -212,6 +212,16 @@ fn first_version() -> u32 {
 
 /// Runs a generator, or none for `cleanstack sync`, then rewrites the registries.
 pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outcome, String> {
+    // ADR 0008, phase 1: an Axum project is the foundation only. The generators and the
+    // registries they rewrite arrive with the contexts in phase 2; until then, refuse rather
+    // than generate Laravel for Rust code into an Axum project.
+    if layout::framework(&root).as_deref() == Some("axum") {
+        return Err(
+            "this is an Axum project: the generators arrive in phase 2 of ADR 0008, with the \
+             `identity` context; for now it holds the foundation only"
+                .to_owned(),
+        );
+    }
     let mut warnings = Vec::new();
     if what.is_some() {
         warnings.extend(layout::check(&root)?);
@@ -408,5 +418,7 @@ pub fn project_root(start: &Path) -> Result<PathBuf, String> {
 }
 
 fn is_project(directory: &Path) -> bool {
-    directory.join("core/domain/src/lib.rs").is_file()
+    // The Axum foundation has no core crates yet (ADR 0008, phase 2), so its cleanstack.toml
+    // is what marks the root.
+    directory.join("core/domain/src/lib.rs").is_file() || layout::framework(directory).as_deref() == Some("axum")
 }

@@ -712,9 +712,12 @@ fn an_older_layout_is_upgraded_before_generating_and_a_newer_one_is_refused() {
     assert!(stdout(&succeeds(root, &["upgrade"])).contains("already has layout 2"));
     succeeds(root, &["g", "context", "billing"]);
 
-    write(root, "cleanstack.toml", "framework = \"axum\"\nlayout = 2\n");
+    write(root, "cleanstack.toml", "framework = \"actix\"\nlayout = 2\n");
     let other = cleanstack(root, &["g", "context", "shipping"]);
-    assert!(stderr(&other).contains("built on `axum`, and this cleanstack generates only for [\"laravel-rust\"]"));
+    assert!(
+        stderr(&other)
+            .contains("built on `actix`, and this cleanstack generates only for [\"laravel-rust\", \"axum\"]")
+    );
 
     write(root, "cleanstack.toml", "layout = 9\n");
     let newer = cleanstack(root, &["g", "context", "shipping"]);

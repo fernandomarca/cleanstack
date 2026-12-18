@@ -64,6 +64,34 @@ jobs:
             - name: Test everything
               run: cargo test --workspace
 
+    axum:
+        name: Reference (Axum)
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: references/axum
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: rustfmt, clippy
+
+            - name: Check formatting
+              run: cargo fmt --all --check
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: references/axum
+                  cache-on-failure: true
+
+            - name: Lint
+              run: cargo clippy --workspace --all-targets -- -D warnings
+
+            # Includes the identical-core check against references/laravel-rust (ADR 0008).
+            - name: Test everything
+              run: cargo test --workspace
+
     laravel-rust-frontend:
         name: Reference frontend (Laravel Rust)
         runs-on: ubuntu-latest

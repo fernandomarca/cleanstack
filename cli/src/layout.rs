@@ -32,6 +32,7 @@ impl Framework {
     }
 
     /// Its name as `cleanstack.toml` and `--framework` spell it.
+    #[cfg(feature = "mcp")]
     pub fn name(self) -> &'static str {
         match self {
             Self::LaravelRust => "laravel-rust",
@@ -41,6 +42,7 @@ impl Framework {
 
     /// Whether its pages exist yet: Inertia is phase 3 of ADR 0008 on Axum, and an
     /// API-only project has none on either framework (ADR 0006).
+    #[cfg(feature = "mcp")]
     pub fn has_pages(self, root: &Path) -> bool {
         self == Self::LaravelRust && !is_api(root)
     }

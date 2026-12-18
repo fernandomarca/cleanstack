@@ -1,7 +1,8 @@
 //! The Axum edge (ADR 0008): configuration, the database connection, and the HTTP API
 //! over the core — `core/domain` and `core/application`, identical to the Laravel for
 //! Rust reference's, with their SeaORM adapters in `core/infrastructure`. Handlers are
-//! thin: an `Authenticated` extractor resolves the bearer token to an `Actor`,
+//! thin: an `Authenticated` extractor resolves the bearer token or the session
+//! cookie to an `Actor`,
 //! `Validated` checks the input, a use case from the composition root
 //! (`src/use_cases/`) decides, and its output is serialized. The contract — routes,
 //! statuses, error JSON, pagination, correlation id, OpenAPI at `/docs` — matches the
@@ -28,11 +29,11 @@ use infrastructure::shared::Database;
 
 use crate::config::Config;
 use crate::http::errors::HttpError;
-use crate::http::guards::TokenLockout;
+use crate::http::guards::CredentialLockout;
 use crate::http::middleware;
 
 /// What every handler may reach: the configuration, the database and the queue
-/// when they are configured, and the token lockout's in-process count.
+/// when they are configured, and the credential lockouts' in-process counts.
 #[derive(Clone)]
 pub struct AppState {
     pub config: Config,
@@ -43,7 +44,10 @@ pub struct AppState {
     /// their own; nothing is lost, delivery is just slower.
     pub queue: Option<Queue>,
     /// Failed token attempts, counted in this process (see `http::guards`).
-    pub lockout: Arc<TokenLockout>,
+    pub lockout: Arc<CredentialLockout>,
+    /// Failed login attempts, counted apart from token attempts as the reference
+    /// keys its login limiter apart (see `http::guards`).
+    pub login_lockout: Arc<CredentialLockout>,
 }
 
 impl AppState {
@@ -52,7 +56,8 @@ impl AppState {
             config,
             db,
             queue: None,
-            lockout: Arc::new(TokenLockout::default()),
+            lockout: Arc::new(CredentialLockout::default()),
+            login_lockout: Arc::new(CredentialLockout::default()),
         }
     }
 
@@ -99,12 +104,16 @@ impl AppState {
     }
 }
 
-/// The whole HTTP edge: `/api`, the documentation at `/docs` on a developer's machine,
-/// correlation ids and CORS around both, and JSON for the routes that do not exist.
+/// The whole HTTP edge: `/api`, the web session routes (`/login`, `/logout`), the
+/// documentation at `/docs` on a developer's machine, sessions in Redis (from
+/// `config.redis_url`), correlation ids and CORS around all of it, and JSON for
+/// the routes that do not exist.
 pub fn router(state: AppState) -> Router {
     let docs = state.config.is_local();
+    let session_layer = http::sessions::session_layer(&state.config);
     let app = Router::new()
         .nest("/api", routes::api::routes())
+        .merge(routes::web::routes())
         .with_state(state.clone());
     let app = if docs { app.merge(routes::docs::routes()) } else { app };
 
@@ -120,6 +129,7 @@ pub fn router(state: AppState) -> Router {
             message: "Method Not Allowed".to_owned(),
         }
     })
+    .layer(session_layer)
     .layer(from_fn_with_state(state, middleware::queue))
     .layer(from_fn(middleware::cors))
     .layer(from_fn(middleware::correlation_id))

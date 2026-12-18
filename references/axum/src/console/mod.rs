@@ -1,15 +1,12 @@
 //! The console: one binary, several processes (ADR 0008). With no subcommand the
-//! binary serves HTTP; with one it runs that command and exits — `migrate`,
-//! `db:seed`, `user:token`, the `outbox:*` commands, `queue:work` and
+//! binary serves HTTP; with one it runs that command and exits — `key:generate`,
+//! `migrate`, `db:seed`, `user:token`, the `outbox:*` commands, `queue:work` and
 //! `schedule:work`, with the Laravel for Rust reference's names and arguments, so
 //! the same operations runbook works on either framework. `list` prints the help,
 //! as `laravel list` does.
-//!
-//! There is no `key:generate` yet: nothing reads an `APP_KEY` until sessions arrive
-//! in phase 3, and a command that generates a secret nothing uses would only teach
-//! operators to set one. It joins the console with the session store that needs it.
 
 mod api_tokens;
+mod key_generate;
 mod outbox;
 pub mod schedule;
 
@@ -40,6 +37,9 @@ pub struct Cli {
 /// The console commands. Names with a colon are the reference's, spelled out.
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Generate a new APP_KEY and write it to .env
+    #[command(name = "key:generate")]
+    KeyGenerate,
     /// Run the database migrations
     Migrate {
         /// Run without asking, as a deploy does; accepted for the reference's sake,
@@ -139,6 +139,7 @@ pub async fn execute(config: &Config, command: Command) -> Outcome {
             stdout: Cli::command().render_long_help().to_string(),
             stderr: String::new(),
         },
+        Command::KeyGenerate => key_generate::generate(),
         Command::QueueWork => work_queue(config, shutdown_signal()).await,
         Command::ScheduleWork => work_schedule(config, shutdown_signal()).await,
         command => {
@@ -163,8 +164,8 @@ pub async fn execute(config: &Config, command: Command) -> Outcome {
                 Command::OutboxRelay { limit } => outbox::relay(config, &db, limit).await,
                 Command::OutboxRetry { id } => outbox::retry(config, &db, id).await,
                 Command::OutboxPrune { days } => outbox::prune(&db, days).await,
-                Command::QueueWork | Command::ScheduleWork | Command::List => {
-                    unreachable!("the long-running commands and list returned above")
+                Command::KeyGenerate | Command::QueueWork | Command::ScheduleWork | Command::List => {
+                    unreachable!("the commands that need no database returned above")
                 }
             }
         }

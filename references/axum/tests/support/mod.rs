@@ -97,6 +97,23 @@ impl TestDb {
         TestApp { router: router(state) }
     }
 
+    /// The application over this scratch database with sessions stored in the Redis
+    /// at `redis_url`, in the `testing` environment.
+    pub fn session_app(&self, redis_url: &str) -> TestApp {
+        self.session_app_in_env(redis_url, "testing")
+    }
+
+    /// `session_app` in another environment, for the rules that follow `APP_ENV`
+    /// (what a missing `APP_KEY` means outside local development, say).
+    pub fn session_app_in_env(&self, redis_url: &str, env: &str) -> TestApp {
+        let mut config = self.config();
+        config.env = env.to_owned();
+        config.redis_url = redis_url.to_owned();
+        TestApp {
+            router: router(AppState::new(config, Some(self.db.clone()))),
+        }
+    }
+
     /// A console configuration pointing at this scratch database, queueing in memory.
     pub fn config(&self) -> Config {
         Config {
@@ -140,8 +157,8 @@ macro_rules! test_redis_or_skip {
             Some(url) => url,
             None => {
                 eprintln!(
-                    "skipping {}: set TEST_REDIS_URL to a Redis the tests may queue on, \
-                     and this test runs against apalis-redis for real",
+                    "skipping {}: set TEST_REDIS_URL to a Redis the tests may use, \
+                     and this test runs against Redis for real",
                     module_path!()
                 );
                 return;

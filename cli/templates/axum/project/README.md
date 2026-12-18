@@ -11,7 +11,8 @@ at `/docs` while `APP_ENV=local` — on the same core a Laravel for Rust project
 (the ambient unit of work, the transactional outbox, the idempotent inbox), migrations in
 Rust in the `migration` crate, and the HTTP edge in `src/http/` with the composition root
 in `src/use_cases/`. One binary runs every process, with the reference's command names:
-`cargo run -- migrate`, `db:seed`, `user:token <email>`, `outbox:relay`, `outbox:retry`,
+`cargo run -- key:generate` (writes a fresh `APP_KEY` into `.env`), `migrate`, `db:seed`,
+`user:token <email>`, `outbox:relay`, `outbox:retry`,
 `outbox:prune`, `queue:work` (typed jobs on apalis with Redis: the outbox relay, the
 welcome email through lettre or the log driver, the audit listeners) and `schedule:work`
 (relay every minute, prune daily). Grow it with the generators —
@@ -24,6 +25,7 @@ Pages (`--inertia`) arrive in phase 3 of ADR 0008.
 
 ```shell
 cp .env.example .env   # DATABASE_URL and REDIS_URL match compose.yaml
+cargo run -- key:generate   # writes a fresh APP_KEY into .env
 docker compose up -d   # PostgreSQL and Redis
 cargo run -- migrate && cargo run -- db:seed
 cargo run              # http://127.0.0.1:8000/api/health and /docs

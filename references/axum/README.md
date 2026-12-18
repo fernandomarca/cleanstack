@@ -14,7 +14,11 @@ both contexts, the ambient unit of work propagating through a `task_local` and n
 savepoint, the transactional outbox with its relay, the idempotent inbox), migrations in
 Rust in the `migration` crate, sequenced like the Laravel for Rust reference's, and the
 HTTP edge: the same `/api` contract as the reference's — users and orders resources,
-bearer tokens issued and revoked at `/api/tokens`, the same statuses, error JSON with
+bearer tokens issued and revoked at `/api/tokens`, session login and logout at
+`/login` and `/logout` (server-side sessions in Redis through tower-sessions, a
+signed `HttpOnly` cookie, the same credential errors and five-failures lockout as
+token issuing, and the cookie authenticating as the same actor a bearer token
+does), the same statuses, error JSON with
 stable codes, `422` field errors, pagination and correlation ids — with thin handlers in
 `src/http/handlers/api/<context>/<resource>/` units wired by `src/http/registry.rs`, and
 the composition root in `src/use_cases/`.
@@ -23,8 +27,13 @@ One binary, several processes, with the reference's command names. With no subco
 serves HTTP; `cargo run -- <command>` runs the console (`src/console/`, clap): `migrate`,
 `migrate:rollback`, `db:seed` (demo users and the admin `test@example.com` / `password`,
 plus the example's prices), `user:token <email>`, `outbox:relay`, `outbox:retry [--id]`,
-`outbox:prune [--days]`, `queue:work`, `schedule:work` and `list`. There is no
-`key:generate` yet: nothing reads an `APP_KEY` until sessions arrive in phase 3. Jobs are
+`outbox:prune [--days]`, `queue:work`, `schedule:work` and `list`. `key:generate`
+writes a fresh `APP_KEY` into `.env` (creating it when missing, keeping the other
+variables): the key signs the session cookie, and it is required anywhere outside
+`local` and `testing` — without one there,
+`/login` and `/logout` answer `503` (`app_key_unavailable`) rather than sign with a
+weak key, while `local` and `testing` fall back to an ephemeral key whose sessions
+do not survive a restart. Jobs are
 typed and queued on apalis with Redis (`QUEUE_CONNECTION=redis`, `REDIS_URL`; `memory`
 keeps them in-process for tests): recording an outbox event dispatches the relay job
 after the commit, delivery queues the welcome email (lettre over SMTP, or the log driver
@@ -45,13 +54,15 @@ Two edge behaviors are worth knowing. Without `DATABASE_URL` (or with an unreach
 database at startup) the application still answers `/api/health` and `/api/version`, and
 the routes that need the database answer `503` with the code `database_unavailable`; an
 unreachable queue is the same shape — writes still record their outbox events and the
-scheduler's relay delivers them. And the token lockout — five failed attempts per email
-and IP lock `POST /api/tokens` for a minute — counts in this process's memory, where the
-reference counts in its cache: it resets on restart and is not shared between replicas,
-until a shared store arrives with the sessions.
+scheduler's relay delivers them. And the credential lockouts — five failed attempts per email
+and IP lock `POST /api/tokens` and, counted separately, `POST /login` for a minute —
+count in this process's memory, where the reference counts in its cache: they reset
+on restart and are not shared between replicas, even though the sessions themselves
+live in Redis.
 
 ```shell
 cp .env.example .env   # DATABASE_URL and REDIS_URL match compose.yaml
+cargo run -- key:generate   # writes a fresh APP_KEY into .env
 docker compose up -d   # PostgreSQL and Redis
 cargo run -- migrate
 cargo run -- db:seed   # demo users, the admin test@example.com / password, and prices
@@ -64,7 +75,7 @@ cargo test --workspace
 The database suites (port contracts, outbox, inbox, unit of work, console, queue,
 scheduler and the HTTP feature tests) run against a scratch PostgreSQL each test creates
 and drops through the migrations. Point `TEST_DATABASE_URL` at a database whose user may
-create databases beside it, and `TEST_REDIS_URL` at a Redis the queue suites may use, and
+create databases beside it, and `TEST_REDIS_URL` at a Redis the queue and session suites may use, and
 they run for real; without them they print that they are skipping and pass:
 
 ```shell

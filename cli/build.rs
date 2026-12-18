@@ -1,9 +1,10 @@
-//! Assembles the project template that `cleanstack new` writes (ADR 0004) from the reference in
-//! `../references/laravel-rust`: the files `templates/laravel-rust/template.manifest` lists,
-//! without the lines between `cleanstack:skip:start` and `cleanstack:skip:end`, plus
-//! `templates/laravel-rust/project/`. Fails the build when an example word survives. Web code
-//! (ADR 0006) stays in the template, with the list of web-only files, for `cleanstack new` to keep
-//! or leave out; the API stubs in `templates/laravel-rust/api/` are indexed beside it.
+//! Assembles the project templates that `cleanstack new` writes (ADR 0004), one per framework
+//! (ADR 0008), from the references in `../references/<framework>`: the files
+//! `templates/<framework>/template.manifest` lists, without the lines between
+//! `cleanstack:skip:start` and `cleanstack:skip:end`, plus `templates/<framework>/project/`.
+//! Fails the build when an example word survives. Web code (ADR 0006) stays in the template,
+//! with the list of web-only files, for `cleanstack new` to keep or leave out; the API stubs in
+//! `templates/<framework>/api/` are indexed beside it.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -19,13 +20,21 @@ const WEB_INDEX: &str = ".cleanstack/web";
 /// Files checked for the forbidden words; lock files and documentation are not.
 const CODE_EXTENSIONS: [&str; 8] = ["rs", "ts", "tsx", "toml", "yml", "yaml", "html", "css"];
 
+/// The frameworks with a template, as `layout::FRAMEWORKS` lists them.
+const FRAMEWORKS: [&str; 2] = ["laravel-rust", "axum"];
+
 fn main() {
     let cli = PathBuf::from(env("CARGO_MANIFEST_DIR"));
-    let repository = cli.join("../references/laravel-rust");
+    let references = cli.join("../references");
     println!("cargo::rerun-if-env-changed=CLEANSTACK_BUNDLE");
 
-    let files = if repository.join("core/domain/Cargo.toml").is_file() {
-        let files = assemble(&cli, &repository);
+    let files = if references.join("laravel-rust/core/domain/Cargo.toml").is_file() {
+        let mut files = BTreeMap::new();
+        for framework in FRAMEWORKS {
+            for (relative, contents) in assemble(&cli, framework) {
+                files.insert(format!("{framework}/{relative}"), contents);
+            }
+        }
         if let Ok(bundle) = std::env::var("CLEANSTACK_BUNDLE") {
             fs::write(&bundle, pack(&files)).unwrap_or_else(|error| panic!("{bundle}: {error}"));
         }
@@ -45,16 +54,17 @@ fn main() {
     write(&cli, &files);
 }
 
-/// The template from the repository's files, checked for leaking example code.
-fn assemble(cli: &Path, repository: &Path) -> BTreeMap<String, Vec<u8>> {
-    let manifest = Manifest::read(&cli.join("templates/laravel-rust/template.manifest"));
+/// One framework's template from the repository's files, checked for leaking example code.
+fn assemble(cli: &Path, framework: &str) -> BTreeMap<String, Vec<u8>> {
+    let repository = &cli.join("../references").join(framework);
+    let manifest = Manifest::read(&cli.join(format!("templates/{framework}/template.manifest")));
 
-    println!("cargo::rerun-if-changed=templates/laravel-rust/template.manifest");
-    println!("cargo::rerun-if-changed=templates/laravel-rust/project");
+    println!("cargo::rerun-if-changed=templates/{framework}/template.manifest");
+    println!("cargo::rerun-if-changed=templates/{framework}/project");
 
     let mut files = BTreeMap::new();
     let mut problems = Vec::new();
-    let stubs = cli.join("templates/laravel-rust/api");
+    let stubs = cli.join(format!("templates/{framework}/api"));
 
     for include in manifest.include.iter().chain(&manifest.web) {
         let path = repository.join(include);
@@ -82,7 +92,7 @@ fn assemble(cli: &Path, repository: &Path) -> BTreeMap<String, Vec<u8>> {
         }
     }
 
-    let project = cli.join("templates/laravel-rust/project");
+    let project = cli.join(format!("templates/{framework}/project"));
     for file in walk(&project) {
         let relative = file
             .strip_prefix(&project)
@@ -112,7 +122,7 @@ fn assemble(cli: &Path, repository: &Path) -> BTreeMap<String, Vec<u8>> {
     assert!(
         problems.is_empty(),
         "the project template would leak example code:\n  {}\nWrap it in `cleanstack:skip:start` / `cleanstack:skip:end` \
-         comments, or leave the file out of cli/templates/laravel-rust/template.manifest.",
+         comments, or leave the file out of cli/templates/{framework}/template.manifest.",
         problems.join("\n  ")
     );
 
@@ -151,50 +161,64 @@ fn unpack(mut packed: &[u8]) -> BTreeMap<String, Vec<u8>> {
     files
 }
 
-/// Writes the files into `OUT_DIR` and the index `new.rs` includes: the files, the web-only ones
-/// among them, and the API stubs.
+/// Writes the files into `OUT_DIR` and the index `new.rs` includes: one module per framework,
+/// holding its files, the web-only ones among them, and its API stubs.
 fn write(cli: &Path, files: &BTreeMap<String, Vec<u8>>) {
     let out = PathBuf::from(env("OUT_DIR")).join("template");
     let _ = fs::remove_dir_all(&out);
 
-    let mut index = String::from("pub static FILES: &[(&str, &[u8])] = &[\n");
-    for (relative, contents) in files {
-        if relative == WEB_INDEX {
-            continue;
+    let mut index = String::new();
+    for framework in FRAMEWORKS {
+        let module = framework.replace('-', "_");
+        let prefix = format!("{framework}/");
+        writeln!(index, "pub mod {module} {{").unwrap();
+        index.push_str("    pub static FILES: &[(&str, &[u8])] = &[\n");
+        for (relative, contents) in files {
+            let Some(relative) = relative.strip_prefix(&prefix) else {
+                continue;
+            };
+            if relative == WEB_INDEX {
+                continue;
+            }
+            let target = out.join(framework).join(relative);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::write(&target, contents).unwrap();
+            writeln!(
+                index,
+                "        ({relative:?}, include_bytes!({:?})),",
+                target.display().to_string()
+            )
+            .unwrap();
         }
-        let target = out.join(relative);
-        fs::create_dir_all(target.parent().unwrap()).unwrap();
-        fs::write(&target, contents).unwrap();
-        writeln!(
-            index,
-            "    ({relative:?}, include_bytes!({:?})),",
-            target.display().to_string()
-        )
-        .unwrap();
-    }
-    index.push_str("];\n");
+        index.push_str("    ];\n");
 
-    let web = files
-        .get(WEB_INDEX)
-        .map(|web| String::from_utf8_lossy(web).into_owned())
-        .unwrap_or_default();
-    index.push_str("pub static WEB: &[&str] = &[\n");
-    for file in web.lines() {
-        writeln!(index, "    {file:?},").unwrap();
-    }
-    index.push_str("];\n");
+        let web = files
+            .get(&format!("{prefix}{WEB_INDEX}"))
+            .map(|web| String::from_utf8_lossy(web).into_owned())
+            .unwrap_or_default();
+        index.push_str("    pub static WEB: &[&str] = &[\n");
+        for file in web.lines() {
+            writeln!(index, "        {file:?},").unwrap();
+        }
+        index.push_str("    ];\n");
 
-    let stubs = cli.join("templates/laravel-rust/api");
-    println!("cargo::rerun-if-changed={}", stubs.display());
-    index.push_str("pub static API_STUBS: &[(&str, &str)] = &[\n");
-    for stub in walk(&stubs) {
-        let name = stub.strip_prefix(&stubs).unwrap().to_string_lossy().replace('\\', "/");
-        let name = name
-            .strip_suffix(".stub")
-            .unwrap_or_else(|| panic!("{name}: API stubs end in .stub"));
-        writeln!(index, "    ({name:?}, include_str!({:?})),", stub.display().to_string()).unwrap();
+        let stubs = cli.join(format!("templates/{framework}/api"));
+        println!("cargo::rerun-if-changed={}", stubs.display());
+        index.push_str("    pub static API_STUBS: &[(&str, &str)] = &[\n");
+        for stub in walk(&stubs) {
+            let name = stub.strip_prefix(&stubs).unwrap().to_string_lossy().replace('\\', "/");
+            let name = name
+                .strip_suffix(".stub")
+                .unwrap_or_else(|| panic!("{name}: API stubs end in .stub"));
+            writeln!(
+                index,
+                "        ({name:?}, include_str!({:?})),",
+                stub.display().to_string()
+            )
+            .unwrap();
+        }
+        index.push_str("    ];\n}\n");
     }
-    index.push_str("];\n");
 
     fs::write(PathBuf::from(env("OUT_DIR")).join("template.rs"), index).unwrap();
 }
@@ -325,6 +349,9 @@ fn marker<'a>(line: &'a str, token: &str) -> Option<&'a str> {
 fn walk(path: &Path) -> Vec<PathBuf> {
     if path.is_file() {
         return vec![path.to_path_buf()];
+    }
+    if !path.is_dir() {
+        return Vec::new();
     }
 
     let mut files = Vec::new();

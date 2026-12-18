@@ -45,6 +45,10 @@ enum Command {
         /// Only an API: no pages, session login or frontend toolchain.
         #[arg(long)]
         api: bool,
+        /// The framework to build on: `laravel-rust` (the default) or `axum` (ADR 0008; the
+        /// foundation only, until phase 2 brings the contexts and generators).
+        #[arg(long, default_value = "laravel-rust", value_parser = ["laravel-rust", "axum"])]
+        framework: String,
     },
     /// Generate code in the current project.
     #[command(visible_alias = "g")]
@@ -86,8 +90,8 @@ enum Command {
 
 fn main() -> ExitCode {
     let outcome = match Cli::parse().command {
-        Command::New { name, api } => prompt::project_name(name, new::is_package_name)
-            .and_then(|name| new::project(Path::new(""), &name, api))
+        Command::New { name, api, framework } => prompt::project_name(name, new::is_package_name)
+            .and_then(|name| new::project(Path::new(""), &name, api, &framework))
             .map(|outcome| print(&outcome)),
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "cleanstack", &mut std::io::stdout());

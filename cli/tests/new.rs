@@ -361,3 +361,32 @@ fn passes_its_checks_and_keeps_passing_as_it_grows(flags: &[&str]) {
     cargo(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
     cargo(&["test", "--workspace"]);
 }
+
+#[test]
+fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
+    let (_parent, root) = new_project_with("demo-axum", &["--framework", "axum"]);
+    let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
+
+    for kept in [
+        "Cargo.toml",
+        "src/main.rs",
+        "src/lib.rs",
+        "src/config.rs",
+        "tests/health.rs",
+        ".env.example",
+        "README.md",
+        "README.pt-BR.md",
+    ] {
+        assert!(root.join(kept).is_file(), "{kept} is part of the Axum foundation");
+    }
+    assert!(read("Cargo.toml").contains("name = \"demo-axum\""));
+    assert!(read("Cargo.toml").contains("axum = \"0.8\""));
+    assert!(read("cleanstack.toml").contains("framework = \"axum\""));
+    assert!(!read("README.md").contains("{{project}}"));
+
+    // Phase 1 is the foundation only: the generators refuse, clearly, instead of generating
+    // Laravel for Rust code into an Axum project (ADR 0008).
+    let output = cleanstack(&root, &["g", "context", "billing"]);
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("phase 2 of ADR 0008"), "{}", stderr(&output));
+}

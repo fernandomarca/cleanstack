@@ -1,5 +1,6 @@
 //! `cleanstack new`: writes the project template assembled by `build.rs` into a new or empty directory, full
-//! stack or, with `--api`, without the web (ADR 0006).
+//! stack or, with `--api`, without the web (ADR 0006), on Laravel for Rust by default or on Axum
+//! with `--framework axum` (ADR 0008).
 
 use std::fs;
 use std::path::Path;
@@ -11,9 +12,40 @@ mod template {
     include!(concat!(env!("OUT_DIR"), "/template.rs"));
 }
 
-/// The name this repository's files use for the project, replaced by the new project's.
-const REFERENCE: &str = "laravel-rust-clean";
-const REFERENCE_TITLE: &str = "Laravel Rust Clean";
+/// One framework's template, as `build.rs` assembled it, and the names its reference uses for
+/// the project, replaced by the new project's.
+struct Template {
+    files: &'static [(&'static str, &'static [u8])],
+    web: &'static [&'static str],
+    api_stubs: &'static [(&'static str, &'static str)],
+    reference: &'static str,
+    reference_title: &'static str,
+}
+
+fn template(framework: &str) -> Result<Template, String> {
+    Ok(match framework {
+        "laravel-rust" => Template {
+            files: template::laravel_rust::FILES,
+            web: template::laravel_rust::WEB,
+            api_stubs: template::laravel_rust::API_STUBS,
+            reference: "laravel-rust-clean",
+            reference_title: "Laravel Rust Clean",
+        },
+        "axum" => Template {
+            files: template::axum::FILES,
+            web: template::axum::WEB,
+            api_stubs: template::axum::API_STUBS,
+            reference: "axum-clean",
+            reference_title: "Axum Clean",
+        },
+        other => {
+            return Err(format!(
+                "unknown framework `{other}`; this cleanstack generates for {:?}",
+                crate::layout::FRAMEWORKS
+            ));
+        }
+    })
+}
 const WEB_START: &str = "cleanstack:web:start";
 const WEB_END: &str = "cleanstack:web:end";
 
@@ -25,7 +57,8 @@ const LEFT_BY_TOOLS: [&str; 7] = [".DS_Store", ".claude", ".git", ".idea", ".mcp
 
 /// Creates the project `name` inside `parent`, or in `parent` itself, named after it, when `name`
 /// is `.`. A directory that exists must be empty, so nothing is overwritten.
-pub fn project(parent: &Path, name: &str, api: bool) -> Result<Outcome, String> {
+pub fn project(parent: &Path, name: &str, api: bool, framework: &str) -> Result<Outcome, String> {
+    let template = template(framework)?;
     let here = name == HERE;
     let root = &if here {
         fs::canonicalize(parent.join(HERE)).map_err(|error| format!("{}: {error}", parent.display()))?
@@ -44,35 +77,39 @@ pub fn project(parent: &Path, name: &str, api: bool) -> Result<Outcome, String> 
     check_vacant(root, name)?;
 
     let title = title(name);
-    for (file, contents) in template::FILES {
-        if api && template::WEB.contains(file) {
+    for (file, contents) in template.files {
+        if api && template.web.contains(file) {
             continue;
         }
         let path = root.join(file);
         fs::create_dir_all(path.parent().unwrap()).map_err(|error| format!("{file}: {error}"))?;
 
         let contents = match std::str::from_utf8(contents) {
-            Ok(text) => web_blocks(file, text, api)?
-                .replace(REFERENCE, name)
+            Ok(text) => web_blocks(&template, file, text, api)?
+                .replace(template.reference, name)
                 .replace(
-                    &format!("APP_NAME=\"{REFERENCE_TITLE}\""),
+                    &format!("APP_NAME=\"{}\"", template.reference_title),
                     &format!("APP_NAME=\"{title}\""),
                 )
                 .replace("{{project}}", name)
-                .replace("{{reference}}", REFERENCE)
+                .replace("{{reference}}", template.reference)
                 .into_bytes(),
             Err(_) => contents.to_vec(),
         };
         fs::write(&path, contents).map_err(|error| format!("{file}: {error}"))?;
     }
 
-    fs::write(root.join("cleanstack.toml"), crate::layout::new_project(api))
+    fs::write(root.join("cleanstack.toml"), crate::layout::new_project(api, framework))
         .map_err(|error| format!("cleanstack.toml: {error}"))?;
 
-    // The registries list what this project holds, so they are written for it, not copied...
-    let mut plan = crate::plan::Plan::new(root.to_path_buf());
-    crate::sync::sync(&mut plan)?;
-    let mut warnings = plan.apply()?;
+    // The registries list what this project holds, so they are written for it, not copied. The
+    // Axum foundation has no registries yet (ADR 0008, phase 2).
+    let mut warnings = Vec::new();
+    if framework != "axum" {
+        let mut plan = crate::plan::Plan::new(root.to_path_buf());
+        crate::sync::sync(&mut plan)?;
+        warnings = plan.apply()?;
+    }
 
     // Skipped code may drop a dependency of the project's own crates: refresh only their entries,
     // keeping every other version, so `--locked` builds (the Dockerfile) work from the start...
@@ -97,7 +134,18 @@ pub fn project(parent: &Path, name: &str, api: bool) -> Result<Outcome, String> 
 
     let enter = if here { String::new() } else { format!("cd {name}\n  ") };
     let version = if root.join(".git").exists() { "" } else { "git init\n  " };
-    let next_steps = if api {
+    let next_steps = if framework == "axum" {
+        format!(
+            "Created `{name}` on Axum: the foundation spike of ADR 0008 (configuration, the SeaORM \
+             connection, `/api/health`, OpenAPI at `/docs`).\n\n\
+             Next steps:\n  \
+             {enter}{version}\
+             cp .env.example .env\n  \
+             cargo run                  (http://127.0.0.1:8000/api/health and /docs)\n\n\
+             `DATABASE_URL` is optional until the first context needs a database. The generators \
+             arrive in phase 2, with the `identity` context."
+        )
+    } else if api {
         format!(
             "Created `{name}`, an API without a frontend, with the foundation and the `identity` context.\n\n\
              Next steps:\n  \
@@ -159,7 +207,7 @@ fn check_vacant(root: &Path, name: &str) -> Result<(), String> {
 /// Keeps the code between web markers in a full-stack project, without the markers; an API project
 /// drops it, or puts the stub the start marker names in its place. A quoted mention of a marker,
 /// as in documentation, is text.
-fn web_blocks(file: &str, text: &str, api: bool) -> Result<String, String> {
+fn web_blocks(template: &Template, file: &str, text: &str, api: bool) -> Result<String, String> {
     let mut kept = String::with_capacity(text.len());
     let mut inside = false;
 
@@ -171,7 +219,8 @@ fn web_blocks(file: &str, text: &str, api: bool) -> Result<String, String> {
                 .next()
                 .and_then(|word| word.strip_prefix("api="));
             if let (true, Some(stub)) = (api, stub) {
-                let (_, contents) = template::API_STUBS
+                let (_, contents) = template
+                    .api_stubs
                     .iter()
                     .find(|(name, _)| *name == stub)
                     .ok_or_else(|| format!("{file}: the template names a missing API stub, `{stub}`"))?;

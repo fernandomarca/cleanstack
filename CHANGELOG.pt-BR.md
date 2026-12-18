@@ -11,6 +11,16 @@ cleanstack --version
 
 Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
 
+## Não lançado
+
+### Adicionado
+
+- `cleanstack new <nome> --framework axum` cria um projeto em Axum 0.8: o spike de fundação da
+  ADR 0008 (configuração por `.env`, a conexão SeaORM, `/api/health`, OpenAPI com Swagger UI em
+  `/docs`). Os contextos e os geradores chegam na fase 2; até lá, o `cleanstack g` recusa
+  projetos Axum com uma mensagem dizendo isso. Sem a flag, os projetos continuam em Laravel for
+  Rust, sem mudança.
+
 ## 0.3.0 — 2026-12-16
 
 Os projetos novos usam o laravel-rust 0.4.0. Os projetos criados com a 0.2.1 ou anterior, que estão no

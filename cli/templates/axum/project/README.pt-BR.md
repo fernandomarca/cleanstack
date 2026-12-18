@@ -4,12 +4,48 @@
 
 Um projeto cleanstack em Axum, criado com `cleanstack new {{project}} --framework axum`
 ([ADR 0008](https://github.com/fernandomarca/cleanstack/blob/main/references/laravel-rust/docs/adr/0008-axum-framework.pt-BR.md)).
-Este é o spike de fundação: configuração por `.env`, a conexão SeaORM, um endpoint de health em
-`/api/health` e OpenAPI 3.1 com Swagger UI em `/docs`. Os contextos delimitados e os geradores
-chegam nas próximas fases; até lá, o `cleanstack g` avisa isso.
+Ele tem o contexto `identity` sobre HTTP — usuários em `/api/users`, tokens bearer
+emitidos e revogados em `/api/tokens`, `/api/version`, `/api/health` e OpenAPI 3.1 com
+Swagger UI em `/docs` enquanto `APP_ENV=local` — sobre o mesmo núcleo que um projeto
+Laravel for Rust recebe: `core/domain` e `core/application`, sua infraestrutura SeaORM em
+`core/infrastructure` (a unit of work ambiente, o outbox transacional, o inbox
+idempotente), migrations em Rust na crate `migration` e a borda HTTP em `src/http/`, com a
+raiz de composição em `src/use_cases/`. Um binário roda todos os processos, com os nomes de
+comando da referência: `cargo run -- migrate`, `db:seed`, `user:token <email>`,
+`outbox:relay`, `outbox:retry`, `outbox:prune`, `queue:work` (jobs tipados no apalis com
+Redis: o relay do outbox, o e-mail de boas-vindas por lettre ou pelo driver de log, os
+listeners de auditoria) e `schedule:work` (relay a cada minuto, prune diário). Cresça
+o projeto com os geradores — `cleanstack g context <contexto>`,
+`cleanstack g scaffold <agregado> -c <contexto>`, `g aggregate`, `g resource`,
+`g use-case`, `g event`, `g consumer` e `cleanstack sync` — que escrevem o mesmo
+núcleo que um projeto Laravel for Rust recebe, com adaptadores SeaORM, uma migration
+na crate `migration` e uma unidade `/api` por recurso; eles mantêm
+`docs/glossary.pt-BR.md` e `docs/context-map.pt-BR.md` (e as versões em inglês) em
+dia. As páginas (`--inertia`) chegam na fase 3 da ADR 0008.
 
 ```shell
-cp .env.example .env   # defina DATABASE_URL quando o primeiro contexto precisar de banco
+cp .env.example .env   # DATABASE_URL e REDIS_URL batem com o compose.yaml
+docker compose up -d   # PostgreSQL e Redis
+cargo run -- migrate && cargo run -- db:seed
 cargo run              # http://127.0.0.1:8000/api/health e /docs
-cargo test
+cargo run -- queue:work      # em outro terminal
+cargo run -- schedule:work   # e o scheduler
+cargo test --workspace
 ```
+
+O admin semeado é `test@example.com` / `password`, só para desenvolvimento local; troque
+todas as credenciais de desenvolvimento (`compose.yaml`, usuários semeados) antes de
+publicar, e mantenha segredos fora do repositório. O `Dockerfile` constrói uma imagem cujo
+comando escolhe o processo: nenhum para o servidor web, `queue:work`, `schedule:work` e
+`migrate --force` uma vez por deploy.
+
+Sem `DATABASE_URL`, a aplicação continua respondendo health e versão; as rotas que
+precisam do banco respondem `503` com o código `database_unavailable`, e uma fila
+inalcançável deixa os eventos do outbox para o relay do scheduler. O lockout de tokens
+(cinco tentativas falhas por e-mail e IP travam o `POST /api/tokens` por um minuto) conta
+na memória deste processo: ele zera ao reiniciar e não é compartilhado entre réplicas.
+
+As suítes de banco rodam contra um PostgreSQL descartável que cada teste cria e apaga
+pelas migrations quando `TEST_DATABASE_URL` aponta para um banco cujo usuário pode criar
+bancos ao lado dele, e as suítes de fila contra um Redis quando `TEST_REDIS_URL` está
+definida; sem elas, imprimem que estão pulando e passam.

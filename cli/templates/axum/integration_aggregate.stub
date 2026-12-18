@@ -1,0 +1,45 @@
+
+/// `{{context}}.{{aggregate}}_created`, version 1.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct {{Aggregate}}CreatedV1 {
+    pub id: uuid::Uuid,
+}
+
+impl crate::outbox::IntegrationEvent for {{Aggregate}}CreatedV1 {
+    const TYPE: &'static str = "{{context}}.{{aggregate}}_created";
+    const VERSION: i32 = 1;
+
+    fn aggregate_id(&self) -> uuid::Uuid {
+        self.id
+    }
+}
+
+/// `{{context}}.{{aggregate}}_updated`, version 1.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct {{Aggregate}}UpdatedV1 {
+    pub id: uuid::Uuid,
+}
+
+impl crate::outbox::IntegrationEvent for {{Aggregate}}UpdatedV1 {
+    const TYPE: &'static str = "{{context}}.{{aggregate}}_updated";
+    const VERSION: i32 = 1;
+
+    fn aggregate_id(&self) -> uuid::Uuid {
+        self.id
+    }
+}
+
+/// `{{context}}.{{aggregate}}_removed`, version 1.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct {{Aggregate}}RemovedV1 {
+    pub id: uuid::Uuid,
+}
+
+impl crate::outbox::IntegrationEvent for {{Aggregate}}RemovedV1 {
+    const TYPE: &'static str = "{{context}}.{{aggregate}}_removed";
+    const VERSION: i32 = 1;
+
+    fn aggregate_id(&self) -> uuid::Uuid {
+        self.id
+    }
+}

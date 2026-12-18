@@ -376,6 +376,12 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
         ".env.example",
         "README.md",
         "README.pt-BR.md",
+        "docs/glossary.md",
+        "docs/glossary.pt-BR.md",
+        "docs/context-map.md",
+        "docs/context-map.pt-BR.md",
+        "core/infrastructure/src/queue/mod.rs",
+        "migration/src/lib.rs",
     ] {
         assert!(root.join(kept).is_file(), "{kept} is part of the Axum foundation");
     }
@@ -384,9 +390,21 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
     assert!(read("cleanstack.toml").contains("framework = \"axum\""));
     assert!(!read("README.md").contains("{{project}}"));
 
-    // Phase 1 is the foundation only: the generators refuse, clearly, instead of generating
-    // Laravel for Rust code into an Axum project (ADR 0008).
-    let output = cleanstack(&root, &["g", "context", "billing"]);
+    assert!(!root.join("core/domain/src/sales").exists(), "the example stays out");
+    assert!(
+        read("core/infrastructure/src/queue/mod.rs").contains("cleanstack:jobs:variants:start"),
+        "the queue carries the markers sync writes consumer jobs between"
+    );
+
+    // The generators work on Axum (ADR 0008, phase 2): the same commands, SeaORM code.
+    let output = cleanstack(&root, &["g", "scaffold", "invoice", "-c", "billing", "total:int"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(read("core/infrastructure/src/billing/invoice.rs").contains("SeaOrmInvoiceRepository"));
+    assert!(read("docs/glossary.md").contains("## Billing context"));
+    assert!(read("docs/context-map.md").contains("`billing.invoice_created`"));
+
+    // Pages are phase 3, refused clearly.
+    let output = cleanstack(&root, &["g", "scaffold", "parcel", "-c", "shipping", "--inertia"]);
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("phase 2 of ADR 0008"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("phase 3 of ADR 0008"), "{}", stderr(&output));
 }

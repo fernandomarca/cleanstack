@@ -211,7 +211,17 @@ fn an_agent_creates_a_project_grows_it_and_sees_what_it_holds() {
 
     // Found from any directory inside the project...
     let project = client.call("describe_project", json!({ "root": "shop/core" }));
+    assert_eq!(project["framework"], "laravel-rust");
     assert_eq!(project["stack"], "full");
+    assert!(
+        project["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|capability| capability == "inertia"),
+        "a full-stack Laravel for Rust project has pages: {}",
+        project["capabilities"]
+    );
     assert_eq!(project["layout"], project["current_layout"]);
 
     let billing = find(&project["contexts"], "name", "billing");
@@ -350,5 +360,45 @@ fn tools_keep_the_rules_of_the_command_line() {
     let refused = client.refusal("context", json!({ "name": "billing" }));
     assert!(refused.contains("layout 1"), "{refused}");
     assert_eq!(client.call("upgrade_notes", json!({}))["changes"][0]["layout"], 2);
+    client.close();
+}
+
+#[test]
+fn an_axum_project_reports_its_framework_and_generates_through_the_tools() {
+    let parent = new_project("shop", &["--framework", "axum", "--api"]);
+    let root = parent.path().join("shop");
+    let mut client = Client::start(&root);
+
+    let project = client.call("describe_project", json!({}));
+    assert_eq!(project["framework"], "axum");
+    assert_eq!(project["stack"], "api");
+    let capabilities = project["capabilities"].as_array().unwrap();
+    assert!(capabilities.iter().any(|capability| capability == "scaffold"));
+    assert!(
+        !capabilities.iter().any(|capability| capability == "inertia"),
+        "Axum pages are phase 3: {}",
+        project["capabilities"]
+    );
+
+    let outcome = client.call(
+        "scaffold",
+        json!({ "name": "invoice", "context": "billing", "fields": ["number", "total:int"] }),
+    );
+    assert!(
+        outcome["next_steps"].as_str().unwrap().contains("cargo run -- migrate"),
+        "{}",
+        outcome["next_steps"]
+    );
+    assert!(
+        fs::read_to_string(root.join("core/infrastructure/src/billing/invoice.rs"))
+            .unwrap()
+            .contains("SeaOrmInvoiceRepository")
+    );
+
+    let refused = client.refusal(
+        "scaffold",
+        json!({ "name": "parcel", "context": "shipping", "inertia": true }),
+    );
+    assert!(refused.contains("phase 3 of ADR 0008"), "{refused}");
     client.close();
 }

@@ -1,19 +1,112 @@
 # What `cleanstack new --framework axum` copies into a new project (ADR 0008), relative to
-# `references/axum/`. Same rules as the Laravel for Rust manifest: only what is listed here goes
-# in, `cleanstack:skip` blocks stay out, and [forbid] words must not survive in copied code.
-# There is no [web] section yet: the full stack (Inertia) is phase 3, so `--api` and full-stack
-# Axum projects start from the same foundation. `cli/templates/axum/project/` adds the files
-# written for new projects (the READMEs).
+# `references/axum/`. Same rules as the Laravel for Rust manifest: only what is listed here
+# goes in, `cleanstack:skip` blocks stay out, and [forbid] words must not survive in copied
+# code. The core is identical in both references, so a new project gets the same `identity`
+# foundation of it as a Laravel for Rust project, listed file by file so the example context
+# beside it stays out; the SeaORM infrastructure, the migrations, the HTTP edge, the
+# console, the queue, the scheduler, the seeders and the container files follow the same
+# rule — the shared files carry the example's lines between skip markers, and the
+# registries list only the `identity` foundation (`cleanstack new` rewrites them with
+# `sync` from the folders, as every generator run does). There is no [web] section yet:
+# the full stack (Inertia) is phase 3, so `--api` and full-stack Axum projects start
+# from the same API-only foundation, and the `/api` generators work in both.
+# `cli/templates/axum/project/` adds the files written for new projects (the READMEs,
+# the glossary and the context map the generators keep in step).
 
 [include]
+.dockerignore
 .env.example
 .gitignore
 Cargo.lock
 Cargo.toml
+Dockerfile
 README.md
 README.pt-BR.md
+compose.yaml
 rustfmt.toml
-src
-tests
+
+core/domain/Cargo.toml
+core/domain/src/lib.rs
+core/domain/src/properties.rs
+core/domain/src/shared
+core/domain/src/identity
+
+core/application/Cargo.toml
+core/application/src/lib.rs
+core/application/src/actor.rs
+core/application/src/error.rs
+core/application/src/pagination.rs
+core/application/src/ports.rs
+core/application/src/identity
+core/application/src/testing
+
+core/infrastructure/Cargo.toml
+core/infrastructure/src/lib.rs
+core/infrastructure/src/registry.rs
+core/infrastructure/src/identity
+core/infrastructure/src/inbox
+core/infrastructure/src/mail.rs
+core/infrastructure/src/outbox
+core/infrastructure/src/queue
+core/infrastructure/src/shared
+
+database/seeders
+
+migration/Cargo.toml
+migration/src/lib.rs
+migration/src/m00010101_000000_create_users_table.rs
+migration/src/m20261209_152808_add_api_token_to_users_table.rs
+migration/src/m20261210_090100_create_outbox_messages_table.rs
+migration/src/m20261211_120000_add_delivery_state_to_outbox_messages_table.rs
+migration/src/m20261211_120100_create_inbox_messages_table.rs
+migration/src/m20261213_100000_add_version_to_users_table.rs
+
+src/lib.rs
+src/main.rs
+src/config.rs
+src/console
+src/use_cases/mod.rs
+src/use_cases/identity.rs
+src/routes/mod.rs
+src/routes/api.rs
+src/routes/docs.rs
+src/http/mod.rs
+src/http/actor.rs
+src/http/errors.rs
+src/http/guards.rs
+src/http/openapi.rs
+src/http/pagination.rs
+src/http/registry.rs
+src/http/validation.rs
+src/http/middleware
+src/http/handlers/mod.rs
+src/http/handlers/health.rs
+src/http/handlers/api/mod.rs
+src/http/handlers/api/identity
+src/http/handlers/api/tokens.rs
+src/http/handlers/api/version.rs
+
+tests/api.rs
+tests/api_tokens.rs
+tests/architecture.rs
+tests/console.rs
+tests/contracts.rs
+tests/core_identity.rs
+tests/health.rs
+tests/openapi.rs
+tests/outbox.rs
+tests/queue.rs
+tests/scheduler.rs
+tests/support
+tests/welcome_email.rs
 
 [forbid]
+# The example context's vocabulary, matched as whole words in code files.
+sales
+order
+orders
+Order
+Orders
+price
+prices
+Price

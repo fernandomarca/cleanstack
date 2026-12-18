@@ -1,0 +1,17 @@
+
+/// `{{context}}.{{event}}`, version {{version}}. Add the fields consumers need; once published, change it
+/// only compatibly (new optional fields), or add the next version beside it.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct {{Event}}V{{version}} {
+    /// The aggregate the event is about.
+    pub id: uuid::Uuid,
+}
+
+impl crate::outbox::IntegrationEvent for {{Event}}V{{version}} {
+    const TYPE: &'static str = "{{context}}.{{event}}";
+    const VERSION: i32 = {{version}};
+
+    fn aggregate_id(&self) -> uuid::Uuid {
+        self.id
+    }
+}

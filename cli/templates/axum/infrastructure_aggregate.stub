@@ -1,0 +1,191 @@
+use application::ports::Result;
+use application::{{context}}::ports::{ {{Aggregate}}Queries, {{Aggregate}}Repository };
+use application::{{context}}::{{Aggregate}}Output;
+use application::{ApplicationError, Page};
+use domain::{{context}}::{ {{Aggregate}}, {{Aggregate}}Details, {{Aggregate}}Id{{vo_imports}} };
+use sea_orm::sea_query::Expr;
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set};
+
+use crate::shared::{self, Database, infrastructure};
+
+/// The `{{table}}` table as a SeaORM entity: `Model` for rows read, `ActiveModel` for
+/// writes, and the `ActiveModel` never leaves this crate.
+pub mod entity {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+    #[sea_orm(table_name = "{{table}}")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: Uuid,
+{{entity_fields}}        /// Counts the stored changes; `SeaOrm{{Aggregate}}Repository::save` refuses stale writes with it.
+        #[sea_orm(default_value = 1)]
+        pub version: i64,
+        #[sea_orm(column_type = "TimestampWithTimeZone")]
+        pub created_at: DateTimeUtc,
+        #[sea_orm(column_type = "TimestampWithTimeZone")]
+        pub updated_at: DateTimeUtc,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+/// A stored {{aggregate}} row. Writes go through the repository port, never through this type.
+pub use entity::Model as {{Aggregate}}Model;
+
+/// {{Aggregates}} in PostgreSQL through SeaORM. Stateless apart from the pool: when a unit of
+/// work is running on the task, every call joins its ambient transaction instead.
+#[derive(Clone)]
+pub struct SeaOrm{{Aggregate}}Repository {
+    db: Database,
+}
+
+impl SeaOrm{{Aggregate}}Repository {
+    pub fn new(db: Database) -> Self {
+        Self { db }
+    }
+}
+
+impl {{Aggregate}}Repository for SeaOrm{{Aggregate}}Repository {
+    async fn find(&self, id: {{Aggregate}}Id) -> Result<Option<{{Aggregate}}>> {
+        let Some(model) = entity::Entity::find_by_id(id.value())
+            .one(&shared::executor(self.db.pool()))
+            .await
+            .map_err(infrastructure)?
+        else {
+            return Ok(None);
+        };
+
+        Ok(Some({{Aggregate}}::restore(id, details(&model)?, model.version as u64)))
+    }
+
+    async fn add(&self, {{aggregate}}: &{{Aggregate}}) -> Result<u64> {
+        let now = shared::now_chrono();
+        entity::ActiveModel {
+            id: Set({{aggregate}}.id().value()),
+{{active_model_values}}            version: Set(1),
+            created_at: Set(now),
+            updated_at: Set(now),
+        }
+        .insert(&shared::executor(self.db.pool()))
+        .await
+        .map_err(infrastructure)?;
+
+        Ok(1)
+    }
+
+    async fn save(&self, {{aggregate}}: &{{Aggregate}}) -> Result<u64> {
+        let stored = {{aggregate}}.version() as i64;
+        let updated = entity::Entity::update_many()
+{{update_columns}}            .col_expr(entity::Column::Version, Expr::value(stored + 1))
+            .col_expr(entity::Column::UpdatedAt, Expr::value(shared::now_chrono()))
+            .filter(entity::Column::Id.eq({{aggregate}}.id().value()))
+            .filter(entity::Column::Version.eq(stored))
+            .exec(&shared::executor(self.db.pool()))
+            .await
+            .map_err(infrastructure)?;
+
+        if updated.rows_affected == 0 {
+            return Err(stale_or_missing(&self.db, {{aggregate}}.id()).await);
+        }
+
+        Ok({{aggregate}}.version() + 1)
+    }
+
+    async fn remove(&self, {{aggregate}}: &{{Aggregate}}) -> Result<()> {
+        let deleted = entity::Entity::delete_many()
+            .filter(entity::Column::Id.eq({{aggregate}}.id().value()))
+            .filter(entity::Column::Version.eq({{aggregate}}.version() as i64))
+            .exec(&shared::executor(self.db.pool()))
+            .await
+            .map_err(infrastructure)?;
+
+        if deleted.rows_affected == 0 {
+            return Err(stale_or_missing(&self.db, {{aggregate}}.id()).await);
+        }
+
+        Ok(())
+    }
+}
+
+/// The stored row as domain values; a row that breaks a rule written since is reported, not hidden.
+fn details(model: &entity::Model) -> Result<{{Aggregate}}Details> {
+    Ok({{details_from_model_axum}})
+}
+
+/// Why a write guarded by the version touched nothing: someone saved it meanwhile, or it is gone.
+async fn stale_or_missing(db: &Database, id: {{Aggregate}}Id) -> ApplicationError {
+    match entity::Entity::find_by_id(id.value())
+        .one(&shared::executor(db.pool()))
+        .await
+    {
+        Ok(Some(_)) => ApplicationError::Conflict,
+        Ok(None) => ApplicationError::NotFound,
+        Err(error) => infrastructure(error),
+    }
+}
+{{#dates}}
+/// The core speaks `jiff` dates; the entity holds chrono's, the date type SeaORM reads and
+/// writes, so the adapters convert at their edge and the column stays a `date`.
+fn to_date(date: jiff::civil::Date) -> chrono::NaiveDate {
+    chrono::NaiveDate::from_ymd_opt(
+        i32::from(date.year()),
+        u32::try_from(date.month()).expect("a month fits"),
+        u32::try_from(date.day()).expect("a day fits"),
+    )
+    .expect("a jiff date fits in chrono")
+}
+
+fn from_date(date: chrono::NaiveDate) -> jiff::civil::Date {
+    use chrono::Datelike as _;
+
+    jiff::civil::Date::new(
+        i16::try_from(date.year()).expect("a stored year fits"),
+        i8::try_from(date.month()).expect("a month fits"),
+        i8::try_from(date.day()).expect("a day fits"),
+    )
+    .expect("a chrono date from the database fits in jiff")
+}
+{{/dates}}
+#[derive(Clone)]
+pub struct SeaOrm{{Aggregate}}Queries {
+    db: Database,
+}
+
+impl SeaOrm{{Aggregate}}Queries {
+    pub fn new(db: Database) -> Self {
+        Self { db }
+    }
+}
+
+impl {{Aggregate}}Queries for SeaOrm{{Aggregate}}Queries {
+    async fn list(&self, page: u64, per_page: u64) -> Result<Page<{{Aggregate}}Output>> {
+        let executor = shared::executor(self.db.pool());
+        let paginator = entity::Entity::find()
+            .order_by_desc(entity::Column::CreatedAt)
+            .order_by_desc(entity::Column::Id)
+            .paginate(&executor, per_page);
+        let total = paginator.num_items().await.map_err(infrastructure)?;
+        let items = paginator
+            .fetch_page(page - 1)
+            .await
+            .map_err(infrastructure)?
+            .into_iter()
+            .map(|model| {{Aggregate}}Output {
+                id: model.id,
+                {{output_from_model_axum}},
+                version: model.version as u64,
+            })
+            .collect();
+
+        Ok(Page {
+            items,
+            total,
+            per_page,
+            current_page: page,
+        })
+    }
+}

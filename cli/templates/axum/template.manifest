@@ -70,6 +70,7 @@ src/use_cases/identity.rs
 src/routes/mod.rs
 src/routes/api.rs
 src/routes/docs.rs
+src/routes/web.rs
 src/http/mod.rs
 src/http/actor.rs
 src/http/errors.rs
@@ -77,10 +78,12 @@ src/http/guards.rs
 src/http/openapi.rs
 src/http/pagination.rs
 src/http/registry.rs
+src/http/sessions.rs
 src/http/validation.rs
 src/http/middleware
 src/http/handlers/mod.rs
 src/http/handlers/health.rs
+src/http/handlers/sessions.rs
 src/http/handlers/api/mod.rs
 src/http/handlers/api/identity
 src/http/handlers/api/tokens.rs
@@ -97,6 +100,7 @@ tests/openapi.rs
 tests/outbox.rs
 tests/queue.rs
 tests/scheduler.rs
+tests/sessions.rs
 tests/support
 tests/welcome_email.rs
 

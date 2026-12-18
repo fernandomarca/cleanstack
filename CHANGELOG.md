@@ -15,11 +15,37 @@ To install a given version, add it, such as `--version 0.2.0`.
 
 ### Added
 
-- `cleanstack new <name> --framework axum` creates a project on Axum 0.8: the foundation spike
-  of ADR 0008 (configuration from `.env`, the SeaORM connection, `/api/health`, OpenAPI with
-  Swagger UI at `/docs`). The contexts and generators arrive in phase 2; until then `cleanstack g`
-  refuses Axum projects with a message saying so. Without the flag, projects stay on Laravel
-  for Rust, unchanged.
+- `cleanstack new <name> --framework axum` creates a project on Axum 0.8, per ADR 0008:
+  configuration from `.env`, the database connection, the `identity` core (`core/domain` and
+  `core/application`, the same files a Laravel for Rust project gets), its SeaORM
+  infrastructure in `core/infrastructure` (the ambient unit of work, the transactional
+  outbox, the idempotent inbox), its migrations in Rust in the `migration` crate, and its
+  HTTP edge with the same `/api` contract as a Laravel for Rust project: users under
+  `/api/users`, bearer tokens issued and revoked at `/api/tokens` (shown once, stored as a
+  SHA-256 hash, five failed attempts per email and IP lock issuing for a minute),
+  `/api/version`, `/api/health`, and OpenAPI with Swagger UI at `/docs` while
+  `APP_ENV=local`. Without `DATABASE_URL` the application still answers health and version,
+  and the routes that need the database answer `503` (`database_unavailable`); the token
+  lockout counts in the process's memory, so it resets on restart. One binary runs every
+  process with the reference's command names: `cargo run -- migrate`, `migrate:rollback`,
+  `db:seed` (demo users and the admin `test@example.com` / `password`), `user:token`,
+  `outbox:relay`, `outbox:retry`, `outbox:prune`, `queue:work` and `schedule:work` (relay
+  every minute, prune daily). Jobs are typed and queued on apalis with Redis — recording an
+  outbox event dispatches its relay after the commit, and delivery queues the welcome
+  email (lettre over SMTP, or the log driver while `MAIL_MAILER=log`), the audit
+  listeners and other contexts' consumers — and `compose.yaml` plus a one-image
+  `Dockerfile` cover local services and deployment. The generators work on Axum projects:
+  `cleanstack g scaffold`, `g aggregate`, `g resource`, `g context`, `g use-case`,
+  `g event` and `g consumer` write the same core a Laravel for Rust project gets, with
+  SeaORM adapters, a migration in the `migration` crate and an `/api` unit per resource,
+  keeping `docs/glossary.md` and `docs/context-map.md` (and their Portuguese versions) in
+  step, and `cleanstack sync` rewrites the registries from the folders — outbox routing,
+  each context's consumers, the queue's consumer jobs, the migration list, and the HTTP
+  registry with `API_ROUTES` and the OpenAPI merge. Pages (`--inertia`) arrive in phase 3
+  of ADR 0008 and are refused with a message saying so; a full-stack Axum project starts
+  from the same API foundation, and the `/api` generators work in it. `describe_project`
+  (MCP) reports the project's `framework` and `capabilities`. Without the flag, projects
+  stay on Laravel for Rust, unchanged.
 
 ## 0.3.0 — 2026-12-16
 

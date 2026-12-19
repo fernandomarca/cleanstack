@@ -113,7 +113,7 @@ pub fn router(state: AppState) -> Router {
     let session_layer = http::sessions::session_layer(&state.config);
     let app = Router::new()
         .nest("/api", routes::api::routes())
-        .merge(routes::web::routes())
+        .merge(routes::web::routes(&state))
         .with_state(state.clone());
     let app = if docs { app.merge(routes::docs::routes()) } else { app };
 

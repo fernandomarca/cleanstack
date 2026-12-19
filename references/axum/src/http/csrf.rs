@@ -2,12 +2,15 @@
 //! random token per session, kept server-side in the session record and handed
 //! to the browser in the `XSRF-TOKEN` cookie — deliberately not `HttpOnly`, so
 //! JavaScript can read it and echo the raw value back in the `X-XSRF-TOKEN` (or
-//! `X-CSRF-TOKEN`) header of unsafe requests. The token is issued to the guest
+//! `X-CSRF-TOKEN`) header of unsafe requests, which the verification middleware
+//! (`http::middleware::csrf`) checks against the session's token before the
+//! handler runs. The token is issued to the guest
 //! session by the safe `GET /login`, stays stable while that session lives,
 //! rotates when signing in (the pre-login token must never verify the
 //! authenticated session), and dies with the session at logout, whose answer
 //! clears the cookie.
 
+use axum::http::HeaderMap;
 use rand::distr::{Alphanumeric, SampleString};
 use tower_sessions::Session;
 
@@ -19,6 +22,11 @@ pub const CSRF_COOKIE: &str = "XSRF-TOKEN";
 
 /// The session key the token is stored under.
 pub const CSRF_TOKEN_KEY: &str = "csrf_token";
+
+/// The headers an unsafe request may echo the token back in, as Laravel
+/// accepts them: `X-XSRF-TOKEN` from the cookie (axios sends it) and
+/// `X-CSRF-TOKEN` from the page's meta tag.
+pub const CSRF_HEADERS: [&str; 2] = ["x-xsrf-token", "x-csrf-token"];
 
 /// The session's token, minting and storing one when the session has none yet:
 /// a guest session starts here, an existing session keeps the token its page
@@ -45,6 +53,40 @@ pub async fn rotate(session: &Session) -> Result<String, HttpError> {
     Ok(token)
 }
 
+/// Whether the request's headers carry the session's token: either accepted
+/// header, equal to the token stored server-side. A session holding no token
+/// (never issued one, or flushed at logout) verifies nothing, whatever the
+/// headers claim.
+pub async fn verify(session: &Session, headers: &HeaderMap) -> Result<bool, HttpError> {
+    let stored = session
+        .get::<String>(CSRF_TOKEN_KEY)
+        .await
+        .map_err(HttpError::internal)?;
+    let Some(stored) = stored.filter(|token| !token.is_empty()) else {
+        return Ok(false);
+    };
+    Ok(CSRF_HEADERS.iter().any(|name| {
+        headers
+            .get(*name)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|provided| matches(provided, &stored))
+    }))
+}
+
+/// Token equality in constant time: every byte is compared and the length
+/// difference folded in, so how much of a guess was right leaks nothing
+/// through timing.
+fn matches(provided: &str, expected: &str) -> bool {
+    let (provided, expected) = (provided.as_bytes(), expected.as_bytes());
+    let mut difference = provided.len() ^ expected.len();
+    for index in 0..provided.len().max(expected.len()) {
+        let provided_byte = provided.get(index).copied().unwrap_or_default();
+        let expected_byte = expected.get(index).copied().unwrap_or_default();
+        difference |= usize::from(provided_byte ^ expected_byte);
+    }
+    difference == 0
+}
+
 /// The `Set-Cookie` value issuing `token`: readable by JavaScript (no
 /// `HttpOnly`, unlike the session cookie), `SameSite=Lax` and `Path=/` as the
 /// session cookie's, and `Secure` wherever the session cookie is.
@@ -62,7 +104,7 @@ pub fn cleared_cookie(config: &Config) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{cleared_cookie, cookie};
+    use super::{cleared_cookie, cookie, matches};
     use crate::config::Config;
 
     fn config_in_env(env: &str) -> Config {
@@ -79,6 +121,15 @@ mod tests {
 
         let production = cookie(&config_in_env("production"), "the-token");
         assert_eq!(production, "XSRF-TOKEN=the-token; Path=/; SameSite=Lax; Secure");
+    }
+
+    #[test]
+    fn only_the_exact_token_matches() {
+        assert!(matches("the-token", "the-token"));
+        assert!(!matches("the-tokem", "the-token"));
+        assert!(!matches("the-token-plus", "the-token"));
+        assert!(!matches("the-toke", "the-token"));
+        assert!(!matches("", "the-token"));
     }
 
     #[test]

@@ -73,6 +73,7 @@ src/routes/docs.rs
 src/routes/web.rs
 src/http/mod.rs
 src/http/actor.rs
+src/http/csrf.rs
 src/http/errors.rs
 src/http/guards.rs
 src/http/openapi.rs
@@ -95,6 +96,7 @@ tests/architecture.rs
 tests/console.rs
 tests/contracts.rs
 tests/core_identity.rs
+tests/csrf.rs
 tests/health.rs
 tests/openapi.rs
 tests/outbox.rs

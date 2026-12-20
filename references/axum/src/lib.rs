@@ -26,6 +26,7 @@ use axum::extract::OriginalUri;
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::IntoResponse;
+use axum::routing::get;
 use infrastructure::queue::Queue;
 use infrastructure::shared::Database;
 use tower_sessions::Session;
@@ -110,7 +111,8 @@ impl AppState {
 }
 
 /// The whole HTTP edge: `/api`, the web routes (the Inertia pages and the
-/// session routes), the documentation at `/docs` on a developer's machine,
+/// session routes), the frontend build under `/build` and the favicon (see
+/// `http::assets`), the documentation at `/docs` on a developer's machine,
 /// sessions in Redis (from
 /// `config.redis_url`), correlation ids and CORS around all of it, and the
 /// `Error` page for the web routes that do not exist (JSON under `/api`).
@@ -120,6 +122,8 @@ pub fn router(state: AppState) -> Router {
     let app = Router::new()
         .nest("/api", routes::api::routes(&state))
         .merge(routes::web::routes(&state))
+        .route("/build/{*path}", get(http::assets::build_file))
+        .route("/favicon.ico", get(http::assets::favicon))
         .with_state(state.clone());
     let app = if docs { app.merge(routes::docs::routes()) } else { app };
 

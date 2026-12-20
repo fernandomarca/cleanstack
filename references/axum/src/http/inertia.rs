@@ -11,11 +11,10 @@
 //! flashed into the session — each consumed by the page that shows it, once
 //! — and a web failure renders the reference's `Error` page under its real
 //! status, while a web validation failure redirects back with the `errors`
-//! prop instead of the `/api`'s `422`. The HTML shell is minimal until the
-//! frontend build lands, when it will carry the built assets beside the page
-//! object.
-
-use std::path::PathBuf;
+//! prop instead of the `/api`'s `422`. The HTML shell carries the frontend
+//! beside the page object: the built assets from `public/build` in
+//! production, the Vite dev server's entry while `public/hot` exists, and
+//! nothing but the page object when neither does (see `http::assets`).
 
 use axum::Json;
 use axum::body::Body;
@@ -34,6 +33,7 @@ use tower_sessions::Session;
 
 use crate::AppState;
 use crate::http::actor::session_user;
+use crate::http::assets;
 use crate::http::errors::HttpError;
 
 /// The headers the Inertia client speaks, as `@inertiajs/react` sends them.
@@ -226,7 +226,7 @@ impl Inertia {
                     (CONTENT_TYPE.as_str(), "text/html; charset=utf-8"),
                     (VARY.as_str(), "X-Inertia"),
                 ],
-                Html(shell(&state.config.name, &page)),
+                Html(shell(&state.config.name, component, &page)),
             )
                 .into_response()
         })
@@ -368,16 +368,27 @@ pub async fn flash(session: &Session, key: &str, value: impl Serialize) -> Resul
     session.insert(FLASH_KEY, flashed).await.map_err(HttpError::internal)
 }
 
-/// The minimal HTML shell a first visit answers with: the page object in
-/// the JSON script element Inertia v3 reads, and the element the client
-/// mounts into. The built assets join it when the frontend lands.
-fn shell(app_name: &str, page: &Value) -> String {
+/// The HTML shell a first visit answers with: the page object in the JSON
+/// script element Inertia v3 reads, the element the client mounts into, and
+/// the frontend's tags (`http::assets`) — the built entry and styles, the
+/// Vite dev server's entry in development, or none before the first build,
+/// when the shell stays minimal. The fonts are the reference's
+/// `resources/views/app.html` ones, beside its `antialiased` body.
+fn shell(app_name: &str, component: &str, page: &Value) -> String {
+    shell_with_tags(app_name, page, &assets::head_tags(component))
+}
+
+fn shell_with_tags(app_name: &str, page: &Value, tags: &str) -> String {
     // A `</script>` inside a prop value must not close the element early.
     let page = page.to_string().replace("</", "<\\/");
     format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{}</title>\n</head>\n<body>\n\
+         <title>{}</title>\n\
+         <link rel=\"icon\" href=\"/favicon.ico\">\n\
+         <link rel=\"preconnect\" href=\"https://fonts.bunny.net\">\n\
+         <link rel=\"stylesheet\" href=\"https://fonts.bunny.net/css?family=instrument-sans:400,500,600|instrument-serif:400,400i\">\n\
+         {tags}</head>\n<body class=\"antialiased\">\n\
          <script data-page=\"app\" type=\"application/json\">{page}</script>\n\
          <div id=\"app\"></div>\n</body>\n</html>\n",
         escape_html(app_name),
@@ -486,27 +497,14 @@ async fn redirect_back_with_errors(inertia: &Inertia, path: &str, body: &Value) 
 /// build, a stable version derived from this package, so visits agree
 /// with each other until the build arrives.
 pub fn asset_version() -> String {
-    for manifest in manifest_paths() {
-        if let Ok(bytes) = std::fs::read(&manifest) {
-            return hex::encode(Sha256::digest(&bytes));
-        }
+    if let Some(bytes) = assets::manifest_bytes() {
+        return hex::encode(Sha256::digest(&bytes));
     }
     hex::encode(Sha256::digest(format!(
         "{}:{}",
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION")
     )))
-}
-
-/// Where a Vite build leaves its manifest, beside the working directory
-/// the server runs from and beside this crate for the test suites.
-fn manifest_paths() -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    for root in [PathBuf::from("."), PathBuf::from(env!("CARGO_MANIFEST_DIR"))] {
-        paths.push(root.join("public/build/.vite/manifest.json"));
-        paths.push(root.join("public/build/manifest.json"));
-    }
-    paths
 }
 
 /// The version check on the web routes: an Inertia `GET` carrying a stale
@@ -641,7 +639,11 @@ mod tests {
     #[test]
     fn the_shell_carries_the_page_object_without_closing_early() {
         let page = json!({ "component": "Welcome", "props": { "x": "</script>" } });
-        let html = shell("Axum <Clean>", &page);
+        let html = shell_with_tags(
+            "Axum <Clean>",
+            &page,
+            "<script type=\"module\" src=\"/build/assets/app.js\"></script>\n",
+        );
         assert!(html.contains("data-page=\"app\""), "{html}");
         assert!(html.contains("Welcome"), "{html}");
         assert!(
@@ -649,5 +651,11 @@ mod tests {
             "the prop cannot close the element: {html}"
         );
         assert!(html.contains("Axum &lt;Clean&gt;"), "{html}");
+        assert!(
+            html.contains("/build/assets/app.js"),
+            "the built entry rides along: {html}"
+        );
+        let minimal = shell_with_tags("Axum", &page, "");
+        assert!(!minimal.contains("/build/"), "no build, no asset tags: {minimal}");
     }
 }

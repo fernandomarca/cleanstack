@@ -1,4 +1,5 @@
 pub mod actor;
+pub mod assets;
 pub mod csrf;
 pub mod errors;
 pub mod guards;

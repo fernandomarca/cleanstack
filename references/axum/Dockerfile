@@ -6,6 +6,17 @@
 #   schedule:work     the scheduler (outbox:relay every minute, outbox:prune daily)
 #   migrate --force   the migrations, once per deploy before the new version serves
 # Configure it with environment variables (see .env.example); the image holds no secrets.
+# The frontend build rides in the image under public/build, served by the
+# Axum edge itself: no Node process runs in production (no SSR yet).
+
+FROM node:24-bookworm-slim AS assets
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY vite.config.ts tsconfig.json ./
+COPY resources resources
+COPY public public
+RUN npm run build
 
 FROM rust:1-bookworm AS binary
 WORKDIR /app
@@ -22,6 +33,7 @@ RUN apt-get update \
     && useradd --system --home-dir /app app
 WORKDIR /app
 COPY --from=binary /usr/local/bin/app ./app
+COPY --from=assets /app/public public
 USER app
 ENV APP_ENV=production \
     APP_ADDR=0.0.0.0:8000

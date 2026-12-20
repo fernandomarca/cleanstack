@@ -17,5 +17,5 @@ pub async fn show(State(state): State<AppState>, session: Session, inertia: Iner
     let user = session_user(&state, &session).await?;
     let mut props = Map::new();
     props.insert("laravelVersion".to_owned(), json!(AXUM_VERSION));
-    Ok(inertia.render(&state, user.as_ref(), "Welcome", props))
+    inertia.render(&state, user.as_ref(), "Welcome", props).await
 }

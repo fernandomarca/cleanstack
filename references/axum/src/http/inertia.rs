@@ -6,24 +6,35 @@
 //! `X-Inertia-Location` so the browser makes a full visit and reloads the
 //! assets, partial reloads honour `only`/`except`, and a web mutation
 //! redirects `303` so the client follows it with a `GET`. The shared props
-//! are the Laravel for Rust reference's (`auth.user`, `name`, `status`); the
-//! HTML shell is minimal until the frontend build lands, when it will carry
-//! the built assets beside the page object.
+//! are the Laravel for Rust reference's (`auth.user`, `name`, `status`), the
+//! `errors` prop and the page's `flash` carry what the previous request
+//! flashed into the session — each consumed by the page that shows it, once
+//! — and a web failure renders the reference's `Error` page under its real
+//! status, while a web validation failure redirects back with the `errors`
+//! prop instead of the `/api`'s `422`. The HTML shell is minimal until the
+//! frontend build lands, when it will carry the built assets beside the page
+//! object.
 
 use std::path::PathBuf;
 
 use axum::Json;
-use axum::extract::{FromRequestParts, Request};
-use axum::http::header::{CONTENT_TYPE, LOCATION, VARY};
+use axum::body::Body;
+use axum::extract::{FromRequestParts, Request, State};
+use axum::http::header::{CONTENT_TYPE, LOCATION, REFERER, SET_COOKIE, VARY};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
 use infrastructure::identity::UserModel;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use tower_sessions::Session;
 
 use crate::AppState;
+use crate::http::actor::session_user;
+use crate::http::errors::HttpError;
 
 /// The headers the Inertia client speaks, as `@inertiajs/react` sends them.
 const INERTIA_HEADER: &str = "x-inertia";
@@ -33,27 +44,53 @@ const PARTIAL_COMPONENT_HEADER: &str = "x-inertia-partial-component";
 const PARTIAL_DATA_HEADER: &str = "x-inertia-partial-data";
 const PARTIAL_EXCEPT_HEADER: &str = "x-inertia-partial-except";
 
+/// The session key a flashed status message is shared from, as the
+/// reference's `handle_inertia_requests.rs` reads it (`->with('status', …)`
+/// in Laravel terms): the next page carries it as the `status` prop, once.
+pub const STATUS_KEY: &str = "status";
+
+/// The session key the validation errors a redirect back flashed are shared
+/// from: the next page carries them as the `errors` prop, once.
+const ERRORS_KEY: &str = "errors";
+
+/// The session key the flash data (`inertia::flash` in the reference) is
+/// kept under: the next page carries it as the page object's `flash`, once.
+const FLASH_KEY: &str = "flash";
+
 /// One visit, as the adapter sees it: whether the Inertia client made it,
-/// where it went, and the partial-reload headers it carried. Handlers take
-/// one beside their other extractors and hand it the page to render.
+/// where it went, the partial-reload headers it carried, and the session
+/// its flashed data lives in. Handlers take one beside their other
+/// extractors and hand it the page to render.
+#[derive(Clone)]
 pub struct Inertia {
     is_inertia: bool,
+    method: Method,
     url: String,
+    referer: Option<String>,
     partial_component: Option<String>,
     partial_data: Option<String>,
     partial_except: Option<String>,
+    session: Option<Session>,
 }
 
-impl FromRequestParts<AppState> for Inertia {
+impl<S> FromRequestParts<S> for Inertia
+where
+    S: Send + Sync,
+{
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &AppState) -> Result<Self, Self::Rejection> {
-        Ok(Self::from_headers(parts.uri.to_string(), parts.headers.clone()))
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self::from_parts(
+            parts.method.clone(),
+            parts.uri.to_string(),
+            &parts.headers,
+            parts.extensions.get::<Session>().cloned(),
+        ))
     }
 }
 
 impl Inertia {
-    fn from_headers(url: String, headers: HeaderMap) -> Self {
+    fn from_parts(method: Method, url: String, headers: &HeaderMap, session: Option<Session>) -> Self {
         let header = |name: &str| {
             headers
                 .get(name)
@@ -62,11 +99,24 @@ impl Inertia {
         };
         Self {
             is_inertia: header(INERTIA_HEADER).is_some_and(|value| value.eq_ignore_ascii_case("true")),
+            method,
             url,
+            referer: header(REFERER.as_str()),
             partial_component: header(PARTIAL_COMPONENT_HEADER),
             partial_data: header(PARTIAL_DATA_HEADER),
             partial_except: header(PARTIAL_EXCEPT_HEADER),
+            session,
         }
+    }
+
+    /// The visit a middleware is looking at, from the request it wraps.
+    fn from_request(request: &Request) -> Self {
+        Self::from_parts(
+            request.method().clone(),
+            request.uri().to_string(),
+            request.headers(),
+            request.extensions().get::<Session>().cloned(),
+        )
     }
 
     /// Whether the Inertia client made this visit, rather than a browser
@@ -79,14 +129,76 @@ impl Inertia {
     /// Inertia visit, embedded in the HTML shell for a first visit. The
     /// shared props ride along either way, and a partial reload of this
     /// component narrows the props to the ones it asked for.
-    pub fn render(
+    pub async fn render(
         &self,
         state: &AppState,
         user: Option<&UserModel>,
         component: &str,
         props: Map<String, Value>,
+    ) -> Result<Response, HttpError> {
+        self.render_with_status(state, user, StatusCode::OK, component, props)
+            .await
+    }
+
+    /// The reference's `Error` page for a web failure, under the failure's
+    /// real status: the component the shared `Error.tsx` renders, with its
+    /// `error` prop, as JSON for an Inertia visit and HTML for a first one.
+    /// Rendering it never fails the request a second time: if the session
+    /// cannot be read for the flashed data, the page renders without it.
+    pub async fn render_error(
+        &self,
+        state: &AppState,
+        user: Option<&UserModel>,
+        status: StatusCode,
+        message: &str,
     ) -> Response {
-        let mut all = shared_props(state, user);
+        let mut props = Map::new();
+        props.insert(
+            "error".to_owned(),
+            json!({ "status": status.as_u16(), "message": message }),
+        );
+        match self
+            .render_with_status(state, user, status, "Error", props.clone())
+            .await
+        {
+            Ok(response) => response,
+            Err(_) => {
+                let detached = Self {
+                    session: None,
+                    ..self.clone()
+                };
+                detached
+                    .render_with_status(state, user, status, "Error", props)
+                    .await
+                    .unwrap_or_else(|error| error.into_response())
+            }
+        }
+    }
+
+    async fn render_with_status(
+        &self,
+        state: &AppState,
+        user: Option<&UserModel>,
+        status: StatusCode,
+        component: &str,
+        props: Map<String, Value>,
+    ) -> Result<Response, HttpError> {
+        // What the previous request flashed is shown by this page and then
+        // gone — unless a partial reload of this component leaves the prop
+        // home, in which case it stays flashed for the page that asks.
+        let flashed_status = if self.will_include(component, "status") {
+            self.take::<String>(STATUS_KEY).await?
+        } else {
+            None
+        };
+        let errors = if self.will_include(component, "errors") {
+            self.take::<Map<String, Value>>(ERRORS_KEY).await?
+        } else {
+            None
+        };
+        let flash = self.take::<Map<String, Value>>(FLASH_KEY).await?;
+
+        let mut all = shared_props(state, user, flashed_status, errors);
         all.extend(props);
         let props = self.partial_props(component, all);
 
@@ -95,14 +207,21 @@ impl Inertia {
             "props": props,
             "url": self.url,
             "version": asset_version(),
+            "flash": flash.unwrap_or_default(),
             "clearHistory": false,
             "encryptHistory": false,
         });
 
-        if self.is_inertia {
-            ([(INERTIA_HEADER, "true"), (VARY.as_str(), "X-Inertia")], Json(page)).into_response()
+        Ok(if self.is_inertia {
+            (
+                status,
+                [(INERTIA_HEADER, "true"), (VARY.as_str(), "X-Inertia")],
+                Json(page),
+            )
+                .into_response()
         } else {
             (
+                status,
                 [
                     (CONTENT_TYPE.as_str(), "text/html; charset=utf-8"),
                     (VARY.as_str(), "X-Inertia"),
@@ -110,7 +229,44 @@ impl Inertia {
                 Html(shell(&state.config.name, &page)),
             )
                 .into_response()
+        })
+    }
+
+    /// Takes a flashed value out of the session, so the page that shows it
+    /// is the only one that does. A key that was never flashed leaves the
+    /// session untouched — removing an absent key would still mark it
+    /// modified and set its cookie on every page.
+    async fn take<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>, HttpError> {
+        let Some(session) = &self.session else {
+            return Ok(None);
+        };
+        match session.get::<T>(key).await.map_err(HttpError::internal)? {
+            Some(value) => {
+                session.remove::<T>(key).await.map_err(HttpError::internal)?;
+                Ok(Some(value))
+            }
+            None => Ok(None),
         }
+    }
+
+    /// Whether `prop` will be in the page this visit renders, once a
+    /// partial reload of `component` has narrowed the props: a reload
+    /// naming another component is a full visit and carries everything.
+    fn will_include(&self, component: &str, prop: &str) -> bool {
+        if !self.is_inertia || self.partial_component.as_deref() != Some(component) {
+            return true;
+        }
+        if let Some(only) = &self.partial_data
+            && !split_props(only).contains(&prop)
+        {
+            return false;
+        }
+        if let Some(except) = &self.partial_except
+            && split_props(except).contains(&prop)
+        {
+            return false;
+        }
+        true
     }
 
     /// The props a partial reload asked for: `only` keeps just the named
@@ -133,13 +289,37 @@ impl Inertia {
         }
         props
     }
+
+    /// Where a redirect back goes: the page the form was on, from the
+    /// referer the browser sent (its path alone — a referer naming another
+    /// host still only ever sends the browser to a path here), or the form
+    /// the route belongs to when no referer arrived.
+    fn redirect_back_location(&self, path: &str) -> String {
+        if let Some(location) = self.referer.as_deref().and_then(referer_path) {
+            return location;
+        }
+        match path {
+            "/login" => "/login".to_owned(),
+            "/users" if !matches!(self.method, Method::GET | Method::HEAD) => "/users/create".to_owned(),
+            _ if path.starts_with("/users/") && !matches!(self.method, Method::GET | Method::HEAD) => {
+                format!("{path}/edit")
+            }
+            _ => path.to_owned(),
+        }
+    }
 }
 
 /// The shared props every page carries, identical to the reference's
 /// `handle_inertia_requests.rs`: the signed-in user (id, name, email,
 /// is_admin — nothing else of the record), the application name, and the
-/// flash status, which stays empty until a handler flashes one.
-fn shared_props(state: &AppState, user: Option<&UserModel>) -> Map<String, Value> {
+/// flash status — beside the `errors` prop every Inertia page carries, the
+/// validation messages the previous request flashed, or none.
+fn shared_props(
+    state: &AppState,
+    user: Option<&UserModel>,
+    status: Option<String>,
+    errors: Option<Map<String, Value>>,
+) -> Map<String, Value> {
     let user = user.map(|user| {
         json!({
             "id": user.id.to_string(),
@@ -151,12 +331,41 @@ fn shared_props(state: &AppState, user: Option<&UserModel>) -> Map<String, Value
     let mut props = Map::new();
     props.insert("auth".to_owned(), json!({ "user": user }));
     props.insert("name".to_owned(), json!(state.config.name));
-    props.insert("status".to_owned(), Value::Null);
+    props.insert("status".to_owned(), json!(status));
+    props.insert("errors".to_owned(), Value::Object(errors.unwrap_or_default()));
     props
 }
 
 fn split_props(list: &str) -> Vec<&str> {
     list.split(',').map(str::trim).filter(|name| !name.is_empty()).collect()
+}
+
+/// The path (and query) a referer names, whether it arrived absolute, as a
+/// browser sends it, or as the path alone. Anything else — a scheme-relative
+/// `//host`, a bare word — names no page here.
+fn referer_path(referer: &str) -> Option<String> {
+    if let Some(rest) = referer.strip_prefix('/') {
+        return (!rest.starts_with('/')).then(|| referer.to_owned());
+    }
+    let (_, after_scheme) = referer.split_once("://")?;
+    let slash = after_scheme.find('/')?;
+    Some(after_scheme[slash..].to_owned())
+}
+
+/// Flashes `value` under `key` for the next page, as the reference's
+/// `inertia::flash("toast", …)` does: the page object after the redirect
+/// carries it in its `flash`, and the page after that does not.
+pub async fn flash(session: &Session, key: &str, value: impl Serialize) -> Result<(), HttpError> {
+    let mut flashed = session
+        .get::<Map<String, Value>>(FLASH_KEY)
+        .await
+        .map_err(HttpError::internal)?
+        .unwrap_or_default();
+    flashed.insert(
+        key.to_owned(),
+        serde_json::to_value(value).map_err(HttpError::internal)?,
+    );
+    session.insert(FLASH_KEY, flashed).await.map_err(HttpError::internal)
 }
 
 /// The minimal HTML shell a first visit answers with: the page object in
@@ -187,6 +396,88 @@ fn escape_html(text: &str) -> String {
 /// was, never replaying the mutation at the target.
 pub fn redirect_after_mutation(location: &str) -> Response {
     (StatusCode::SEE_OTHER, [(LOCATION.as_str(), location)]).into_response()
+}
+
+/// How a web failure answers, where the `/api` keeps its JSON: a validation
+/// failure (`422` from an extractor or a use case) redirects back to the
+/// form with the messages flashed as the `errors` prop — one string per
+/// field, as the shared pages read them — and a `403`, `404` or `500`
+/// renders the `Error` page under its real status. Login is the exception
+/// the session slice's contract keeps: without the Inertia header it keeps
+/// answering its JSON `422`, and only an Inertia visit is redirected back
+/// to the form. Everything else — the guest redirect, the CSRF `419`, the
+/// version `409`, the `503`s — passes through as it was answered.
+pub async fn web_errors(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let inertia = Inertia::from_request(&request);
+    let path = request.uri().path().to_owned();
+    let response = next.run(request).await;
+    let status = response.status();
+
+    let validation = status == StatusCode::UNPROCESSABLE_ENTITY && (path != "/login" || inertia.is_inertia());
+    let error_page = matches!(
+        status,
+        StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::INTERNAL_SERVER_ERROR
+    );
+    if !validation && !error_page {
+        return response;
+    }
+
+    let (parts, body) = response.into_parts();
+    let bytes = axum::body::to_bytes(body, 1 << 20).await.unwrap_or_default();
+    let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    let cookies: Vec<_> = parts.headers.get_all(SET_COOKIE).iter().cloned().collect();
+    let mut answer = if validation {
+        match redirect_back_with_errors(&inertia, &path, &body).await {
+            Some(answer) => answer,
+            // Nothing to flash, or nowhere to flash it: the answer stands.
+            None => Response::from_parts(parts, Body::from(bytes)),
+        }
+    } else {
+        let message = body["message"]
+            .as_str()
+            .unwrap_or_else(|| status.canonical_reason().unwrap_or("Error"));
+        let user = match &inertia.session {
+            Some(session) => session_user(&state, session).await.ok().flatten(),
+            None => None,
+        };
+        inertia.render_error(&state, user.as_ref(), status, message).await
+    };
+    for cookie in cookies {
+        answer.headers_mut().append(SET_COOKIE, cookie);
+    }
+    answer
+}
+
+/// The redirect back a web validation failure answers with: the first
+/// message per field flashed as the `errors` prop, `303` after a mutation
+/// so the form is re-read with a `GET` (`302` after a visit, as Laravel
+/// redirects back). `None` when the body carries no field errors to flash
+/// or the visit has no session to flash them into.
+async fn redirect_back_with_errors(inertia: &Inertia, path: &str, body: &Value) -> Option<Response> {
+    let session = inertia.session.as_ref()?;
+    let fields = body["errors"].as_object()?;
+    let mut errors = Map::new();
+    for (field, messages) in fields {
+        let message = match messages {
+            Value::Array(messages) => messages.first().and_then(Value::as_str),
+            Value::String(message) => Some(message.as_str()),
+            _ => None,
+        };
+        if let Some(message) = message {
+            errors.insert(field.clone(), Value::String(message.to_owned()));
+        }
+    }
+    if errors.is_empty() {
+        return None;
+    }
+    session.insert(ERRORS_KEY, errors).await.ok()?;
+
+    let status = if matches!(inertia.method, Method::GET | Method::HEAD) {
+        StatusCode::FOUND
+    } else {
+        StatusCode::SEE_OTHER
+    };
+    Some((status, [(LOCATION.as_str(), inertia.redirect_back_location(path))]).into_response())
 }
 
 /// The asset version the client compares its own against: the hash of the
@@ -258,7 +549,7 @@ mod tests {
                 value.parse().unwrap(),
             );
         }
-        Inertia::from_headers("/users".to_owned(), map)
+        Inertia::from_parts(Method::GET, "/users".to_owned(), &map, None)
     }
 
     fn props() -> Map<String, Value> {
@@ -301,6 +592,44 @@ mod tests {
             ("x-inertia-partial-data", "users"),
         ]);
         assert_eq!(visit.partial_props("Users/Index", props()).len(), 3);
+    }
+
+    #[test]
+    fn a_flashed_prop_a_partial_reload_leaves_home_is_not_consumed() {
+        let visit = inertia_visit(&[
+            ("x-inertia", "true"),
+            ("x-inertia-partial-component", "Users/Index"),
+            ("x-inertia-partial-data", "users"),
+        ]);
+        assert!(!visit.will_include("Users/Index", "errors"));
+        assert!(
+            visit.will_include("Users/Create", "errors"),
+            "another page is a full visit"
+        );
+    }
+
+    #[test]
+    fn a_redirect_back_goes_to_the_referers_path() {
+        let visit = inertia_visit(&[("referer", "https://example.test/users/create?from=nav")]);
+        assert_eq!(visit.redirect_back_location("/users"), "/users/create?from=nav");
+
+        let visit = inertia_visit(&[("referer", "//elsewhere.test/users/create")]);
+        assert_eq!(
+            visit.redirect_back_location("/login"),
+            "/login",
+            "a scheme-relative referer names no page here"
+        );
+    }
+
+    #[test]
+    fn a_redirect_back_without_a_referer_goes_to_the_form() {
+        let visit = inertia_visit(&[]);
+        assert_eq!(visit.redirect_back_location("/login"), "/login");
+        assert_eq!(
+            visit.redirect_back_location("/users"),
+            "/users",
+            "a visit re-reads itself"
+        );
     }
 
     #[test]

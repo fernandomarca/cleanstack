@@ -22,14 +22,19 @@ pub mod use_cases;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::OriginalUri;
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, from_fn_with_state};
+use axum::response::IntoResponse;
 use infrastructure::queue::Queue;
 use infrastructure::shared::Database;
+use tower_sessions::Session;
 
 use crate::config::Config;
+use crate::http::actor::session_user;
 use crate::http::errors::HttpError;
 use crate::http::guards::CredentialLockout;
+use crate::http::inertia::Inertia;
 use crate::http::middleware;
 
 /// What every handler may reach: the configuration, the database and the queue
@@ -107,8 +112,8 @@ impl AppState {
 /// The whole HTTP edge: `/api`, the web routes (the Inertia pages and the
 /// session routes), the documentation at `/docs` on a developer's machine,
 /// sessions in Redis (from
-/// `config.redis_url`), correlation ids and CORS around all of it, and JSON for
-/// the routes that do not exist.
+/// `config.redis_url`), correlation ids and CORS around all of it, and the
+/// `Error` page for the web routes that do not exist (JSON under `/api`).
 pub fn router(state: AppState) -> Router {
     let docs = state.config.is_local();
     let session_layer = http::sessions::session_layer(&state.config);
@@ -118,12 +123,28 @@ pub fn router(state: AppState) -> Router {
         .with_state(state.clone());
     let app = if docs { app.merge(routes::docs::routes()) } else { app };
 
-    app.fallback(|| async {
-        HttpError::Message {
-            status: StatusCode::NOT_FOUND,
-            message: "Not Found".to_owned(),
-        }
-    })
+    let fallback_state = state.clone();
+    app.fallback(
+        move |OriginalUri(uri): OriginalUri, session: Session, inertia: Inertia| {
+            let state = fallback_state.clone();
+            async move {
+                // An unknown `/api` route keeps the API's JSON; an unknown web
+                // route is the reference's `Error` page under the real `404`,
+                // for an Inertia visit and a first visit alike.
+                if uri.path() == "/api" || uri.path().starts_with("/api/") {
+                    return HttpError::Message {
+                        status: StatusCode::NOT_FOUND,
+                        message: "Not Found".to_owned(),
+                    }
+                    .into_response();
+                }
+                let user = session_user(&state, &session).await.ok().flatten();
+                inertia
+                    .render_error(&state, user.as_ref(), StatusCode::NOT_FOUND, "Not Found")
+                    .await
+            }
+        },
+    )
     .method_not_allowed_fallback(|| async {
         HttpError::Message {
             status: StatusCode::METHOD_NOT_ALLOWED,

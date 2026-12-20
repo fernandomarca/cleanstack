@@ -14,7 +14,9 @@ use crate::http::{inertia, middleware};
 /// route here sits behind the CSRF verification middleware, as Laravel's
 /// web group does: unsafe methods must echo the session's token or answer
 /// `419` without running the handler. The Inertia version check rides
-/// along too, answering a stale asset version's `GET` with `409`.
+/// along too, answering a stale asset version's `GET` with `409`, and the
+/// web error rendering turns a validation failure into the redirect back
+/// with the `errors` prop and a `403`/`404`/`500` into the `Error` page.
 pub fn routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/", get(welcome::show))
@@ -26,4 +28,5 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/users/{user}", put(users::update).delete(users::destroy))
         .route_layer(from_fn_with_state(state.clone(), middleware::csrf))
         .route_layer(from_fn(inertia::version_check))
+        .route_layer(from_fn_with_state(state.clone(), inertia::web_errors))
 }

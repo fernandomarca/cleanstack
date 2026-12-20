@@ -15,6 +15,17 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
 
 ### Adicionado
 
+- Projetos Axum ganham login e logout por sessão: `POST /login` e `POST /logout`
+  abrem e encerram uma sessão no servidor em Redis (tower-sessions, `REDIS_URL`) atrás
+  de um cookie assinado e `HttpOnly`, com os mesmos erros de credencial e o mesmo
+  lockout de cinco falhas por minuto da emissão de tokens, e o cookie autentica as
+  requisições `/api` como o mesmo actor de um token bearer. O `APP_KEY` assina o
+  cookie: fora de `local` e `testing`, os endpoints de sessão respondem `503`
+  (`app_key_unavailable`) até que um seja definido, em vez de assinar com uma chave
+  fraca. O `cargo run -- key:generate` escreve um `APP_KEY` novo no `.env` do projeto,
+  criando o arquivo se não existir e mantendo as outras variáveis, e o
+  `cleanstack new --framework axum` agora o sugere nos próximos passos.
+
 - `cleanstack new <nome> --framework axum` cria um projeto em Axum 0.8, conforme a ADR 0008:
   configuração por `.env`, a conexão com o banco, o núcleo `identity` (`core/domain` e
   `core/application`, os mesmos arquivos que um projeto Laravel for Rust recebe), sua

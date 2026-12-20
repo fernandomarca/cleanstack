@@ -138,7 +138,7 @@ pub fn project(parent: &Path, name: &str, api: bool, framework: &str) -> Result<
              for Rust project gets.\n\n\
              Next steps:\n  \
              {enter}{version}\
-             cp .env.example .env && docker compose up -d\n  \
+             cp .env.example .env && cargo run -- key:generate && docker compose up -d\n  \
              cargo run -- migrate && cargo run -- db:seed\n  \
              cargo run                  (http://127.0.0.1:8000/api/health and /docs)\n  \
              cargo run -- queue:work    (in another terminal; schedule:work beside it)\n  \

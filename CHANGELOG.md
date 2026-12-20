@@ -15,6 +15,16 @@ To install a given version, add it, such as `--version 0.2.0`.
 
 ### Added
 
+- Axum projects gain session login and logout: `POST /login` and `POST /logout`
+  open and end a server-side session in Redis (tower-sessions, `REDIS_URL`) behind a
+  signed `HttpOnly` cookie, with the same credential errors and five-failures-per-
+  minute lockout as token issuing, and the cookie authenticates `/api` requests as
+  the same actor a bearer token does. `APP_KEY` signs the cookie: outside `local`
+  and `testing`, the session endpoints answer `503` (`app_key_unavailable`) until one
+  is set, rather than sign with a weak key. `cargo run -- key:generate` writes a fresh
+  `APP_KEY` into the project's `.env`, creating it when missing and keeping the other
+  variables, and `cleanstack new --framework axum` now suggests it in the next steps.
+
 - `cleanstack new <name> --framework axum` creates a project on Axum 0.8, per ADR 0008:
   configuration from `.env`, the database connection, the `identity` core (`core/domain` and
   `core/application`, the same files a Laravel for Rust project gets), its SeaORM

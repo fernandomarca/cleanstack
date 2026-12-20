@@ -208,3 +208,125 @@ async fn the_outbox_commands_relay_retry_and_prune() {
 
     test.cleanup().await;
 }
+
+/// A scratch project directory for `key:generate`, which writes the `.env` of
+/// the directory it runs in. Removed by the test that made it.
+fn scratch_project() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("cleanstack-key-generate-{}", Uuid::now_v7().simple()));
+    std::fs::create_dir_all(&dir).expect("the scratch project directory is created");
+    dir
+}
+
+/// Runs the project binary's `key:generate` in `dir`, as an operator would.
+fn key_generate(dir: &std::path::Path) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_axum-clean"))
+        .arg("key:generate")
+        .current_dir(dir)
+        .output()
+        .expect("the project binary runs")
+}
+
+/// The `APP_KEY` value a `.env` text carries, when it carries exactly one.
+fn app_key(env_text: &str) -> String {
+    let keys: Vec<&str> = env_text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("APP_KEY="))
+        .collect();
+    assert_eq!(keys.len(), 1, "exactly one APP_KEY line:\n{env_text}");
+    keys[0].trim().trim_matches('"').to_owned()
+}
+
+#[test]
+fn key_generate_carries_the_references_name_and_is_listed() {
+    let cli =
+        Cli::try_parse_from(["app", "key:generate"]).unwrap_or_else(|error| panic!("key:generate parses: {error}"));
+    assert!(cli.command.is_some(), "key:generate is a command, not the server");
+}
+
+#[tokio::test]
+async fn list_names_key_generate() {
+    let outcome = console::execute(&Config::default(), Command::List).await;
+    assert_eq!(outcome.code, 0);
+    assert!(
+        outcome.stdout.contains("key:generate"),
+        "list names key:generate:\n{}",
+        outcome.stdout
+    );
+}
+
+#[test]
+fn key_generate_creates_the_env_with_a_fresh_app_key() {
+    let dir = scratch_project();
+
+    let output = key_generate(&dir);
+    assert!(
+        output.status.success(),
+        "key:generate succeeds: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let env_text = std::fs::read_to_string(dir.join(".env")).expect("key:generate creates .env");
+    let key = app_key(&env_text);
+    assert!(
+        key.len() >= 32,
+        "the generated key is long enough to sign with: {key:?}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn key_generate_replaces_the_key_and_keeps_the_other_variables() {
+    let dir = scratch_project();
+    std::fs::write(
+        dir.join(".env"),
+        "APP_NAME=\"Axum Clean\"\nAPP_KEY=the-old-key\nDATABASE_URL=postgres://localhost/app\n",
+    )
+    .expect("the existing .env is written");
+
+    let output = key_generate(&dir);
+    assert!(
+        output.status.success(),
+        "key:generate succeeds: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let env_text = std::fs::read_to_string(dir.join(".env")).unwrap();
+    assert_ne!(app_key(&env_text), "the-old-key", "the key is replaced:\n{env_text}");
+    assert!(
+        env_text.contains("APP_NAME=\"Axum Clean\""),
+        "other variables stay:\n{env_text}"
+    );
+    assert!(
+        env_text.contains("DATABASE_URL=postgres://localhost/app"),
+        "other variables stay:\n{env_text}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn key_generate_appends_to_an_env_without_a_key_and_never_repeats_itself() {
+    let dir = scratch_project();
+    std::fs::write(dir.join(".env"), "APP_ENV=local\n").expect("the existing .env is written");
+
+    assert!(key_generate(&dir).status.success());
+    let first = app_key(&std::fs::read_to_string(dir.join(".env")).unwrap());
+
+    assert!(key_generate(&dir).status.success());
+    let env_text = std::fs::read_to_string(dir.join(".env")).unwrap();
+    assert_ne!(app_key(&env_text), first, "each run generates a new key:\n{env_text}");
+    assert!(env_text.contains("APP_ENV=local"), "other variables stay:\n{env_text}");
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_env_example_documents_app_key() {
+    let example =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/.env.example")).expect(".env.example exists");
+    assert!(
+        example.lines().any(|line| line.trim_start().starts_with("APP_KEY=")),
+        ".env.example documents APP_KEY:\n{example}"
+    );
+}

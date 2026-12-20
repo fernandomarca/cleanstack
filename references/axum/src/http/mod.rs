@@ -6,6 +6,7 @@ pub mod middleware;
 pub mod openapi;
 pub mod pagination;
 pub mod registry;
+pub mod sessions;
 pub mod validation;
 
 use axum::extract::{FromRequestParts, Path};

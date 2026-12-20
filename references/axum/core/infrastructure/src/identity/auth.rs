@@ -38,6 +38,14 @@ impl SeaOrmApiTokens {
             .await?)
     }
 
+    /// The user with this id, for resolving a session's stored user id; a removed
+    /// user's session resolves to nothing and no longer authenticates.
+    pub async fn user_by_id(&self, id: Uuid) -> Result<Option<UserModel>> {
+        Ok(user::Entity::find_by_id(id)
+            .one(&shared::executor(self.db.pool()))
+            .await?)
+    }
+
     /// Stores a token hash for the user, replacing any previous one, or clears it when
     /// `hash` is `None` (revoking). Returns whether the user still exists.
     pub async fn set_token_hash(&self, user_id: Uuid, hash: Option<&str>) -> Result<bool> {

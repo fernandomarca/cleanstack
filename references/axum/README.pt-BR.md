@@ -17,7 +17,13 @@ emitidos e revogados em `/api/tokens`, login e logout por sessão em `/login` e
 `/logout` (sessões no servidor em Redis via tower-sessions, cookie assinado e
 `HttpOnly`, os mesmos erros de credencial e o mesmo lockout de cinco falhas da
 emissão de tokens, e o cookie autenticando como o mesmo actor de um token bearer),
-os mesmos status, JSON de erro com códigos
+proteção CSRF nessas rotas web, como no grupo web do Laravel — o `GET /login`
+seguro emite o token da sessão no cookie `XSRF-TOKEN`, legível por JavaScript,
+ao contrário do cookie de sessão, e requisições não seguras precisam ecoá-lo no
+header `X-XSRF-TOKEN` ou `X-CSRF-TOKEN`, ou respondem `419`
+(`csrf_token_mismatch`) sem executar o handler; o login rotaciona o token, o
+logout limpa o cookie, métodos seguros são isentos e `/api` fica fora da
+verificação — os mesmos status, JSON de erro com códigos
 estáveis, erros `422` por campo, paginação e correlation ids — com handlers finos em
 unidades `src/http/handlers/api/<contexto>/<recurso>/` ligadas por `src/http/registry.rs`
 e a raiz de composição em `src/use_cases/`.
@@ -75,8 +81,9 @@ cargo test --workspace
 As suítes de banco (contratos dos ports, outbox, inbox, unit of work, console, fila,
 scheduler e os testes de feature HTTP) rodam contra um PostgreSQL descartável que cada
 teste cria e apaga pelas migrations. Aponte `TEST_DATABASE_URL` para um banco cujo usuário
-possa criar bancos ao lado dele, e `TEST_REDIS_URL` para um Redis que as suítes de fila e de sessão
-possam usar, e elas rodam de verdade; sem eles, imprimem que estão pulando e passam:
+possa criar bancos ao lado dele, e `TEST_REDIS_URL` para um Redis que as suítes
+de fila, sessão e CSRF possam usar, e elas rodam de verdade; sem eles, imprimem
+que estão pulando e passam:
 
 ```shell
 TEST_DATABASE_URL=postgres://postgres@localhost/postgres \

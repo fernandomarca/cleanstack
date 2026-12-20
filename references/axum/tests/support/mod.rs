@@ -114,6 +114,19 @@ impl TestDb {
         }
     }
 
+    /// `session_app_in_env` with an `APP_KEY` configured, for the environments
+    /// where sessions refuse to run without one (and mark their cookies
+    /// `Secure`).
+    pub fn session_app_in_env_with_key(&self, redis_url: &str, env: &str, app_key: &str) -> TestApp {
+        let mut config = self.config();
+        config.env = env.to_owned();
+        config.redis_url = redis_url.to_owned();
+        config.app_key = Some(app_key.to_owned());
+        TestApp {
+            router: router(AppState::new(config, Some(self.db.clone()))),
+        }
+    }
+
     /// A console configuration pointing at this scratch database, queueing in memory.
     pub fn config(&self) -> Config {
         Config {
@@ -354,4 +367,77 @@ impl TestResponse {
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(|value| value.to_str().ok())
     }
+}
+
+/// Every `Set-Cookie` header a response carries, as text.
+pub fn set_cookie_headers(response: &TestResponse) -> Vec<String> {
+    response
+        .headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok().map(str::to_owned))
+        .collect()
+}
+
+/// The full `Set-Cookie` header setting cookie `name`, when the response sets it.
+pub fn set_cookie_header(response: &TestResponse, name: &str) -> Option<String> {
+    set_cookie_headers(response)
+        .into_iter()
+        .find(|header| header.starts_with(&format!("{name}=")))
+}
+
+/// The `name=value` pair a response sets for cookie `name`, ready to send back
+/// in a `Cookie` header, when the response sets it.
+pub fn cookie_pair(response: &TestResponse, name: &str) -> Option<String> {
+    set_cookie_header(response, name).map(|header| header.split(';').next().unwrap_or_default().trim().to_owned())
+}
+
+/// The value half of a `name=value` cookie pair.
+pub fn cookie_value(pair: &str) -> &str {
+    pair.split_once('=').map(|(_, value)| value).unwrap_or_default()
+}
+
+/// The CSRF handshake a browser makes before posting to a web route: a safe
+/// `GET /login` opens (or reuses) the guest session and answers with the
+/// session cookie plus the JS-readable `XSRF-TOKEN` cookie. Returns the
+/// combined `Cookie` header to send back and the token to echo in the
+/// `X-XSRF-TOKEN` (or `X-CSRF-TOKEN`) header.
+pub async fn csrf_handshake(app: &TestApp) -> (String, String) {
+    let response = app.get("/login").await;
+    assert!(
+        response.status.is_success(),
+        "GET /login succeeds ({}): {}",
+        response.status,
+        response.text
+    );
+    let xsrf = cookie_pair(&response, "XSRF-TOKEN").unwrap_or_else(|| {
+        panic!(
+            "GET /login sets the XSRF-TOKEN cookie: {:?}",
+            set_cookie_headers(&response)
+        )
+    });
+    let token = cookie_value(&xsrf).to_owned();
+    assert!(!token.is_empty(), "the XSRF-TOKEN cookie carries a token: {xsrf}");
+    let session = set_cookie_headers(&response)
+        .into_iter()
+        .find(|header| header.to_lowercase().contains("httponly") && !header.starts_with("XSRF-TOKEN="))
+        .map(|header| header.split(';').next().unwrap_or_default().trim().to_owned())
+        .unwrap_or_else(|| {
+            panic!(
+                "GET /login sets the guest session cookie: {:?}",
+                set_cookie_headers(&response)
+            )
+        });
+    (format!("{session}; {xsrf}"), token)
+}
+
+/// The `XSRF-TOKEN` value inside a combined `Cookie` header built by
+/// [`csrf_handshake`] or a login, for echoing back as a CSRF header.
+pub fn xsrf_token_from_cookie(cookie: &str) -> String {
+    cookie
+        .split(';')
+        .map(str::trim)
+        .find_map(|pair| pair.strip_prefix("XSRF-TOKEN="))
+        .unwrap_or_else(|| panic!("no XSRF-TOKEN pair in the cookie header: {cookie}"))
+        .to_owned()
 }

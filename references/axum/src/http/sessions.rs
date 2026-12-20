@@ -50,7 +50,7 @@ pub fn session_layer(config: &Config) -> SessionManagerLayer<RedisSessionStore, 
         .with_name(SESSION_COOKIE)
         .with_http_only(true)
         .with_same_site(SameSite::Lax)
-        .with_secure(!matches!(config.env.as_str(), "local" | "testing"))
+        .with_secure(config.secure_cookies())
         .with_expiry(Expiry::OnInactivity(time::Duration::minutes(SESSION_LIFETIME_MINUTES)))
         .with_signed(signing_key(config.app_key.as_deref()))
 }

@@ -6,7 +6,7 @@ use application::Actor;
 use axum::extract::FromRequestParts;
 use axum::http::header::{AUTHORIZATION, LOCATION};
 use axum::http::request::Parts;
-use axum::http::{Method, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use infrastructure::identity::{SeaOrmApiTokens, UserModel};
 use tower_sessions::Session;
@@ -40,7 +40,7 @@ impl FromRequestParts<AppState> for Authenticated {
         let db = state.db.as_ref().ok_or_else(HttpError::database_unavailable)?;
         let users = SeaOrmApiTokens::new(db.clone());
 
-        let user = match bearer_token(parts) {
+        let user = match bearer_token(&parts.headers) {
             Some(token) => users
                 .user_by_token_hash(&ApiTokens::hash(token))
                 .await
@@ -123,8 +123,13 @@ pub fn actor(user: &UserModel) -> Actor {
     }
 }
 
-fn bearer_token(parts: &Parts) -> Option<&str> {
-    let header = parts.headers.get(AUTHORIZATION)?.to_str().ok()?;
+/// The bearer token a request presents, when it presents one: a `Bearer`
+/// scheme with a non-empty token. Anything else — no header, another scheme,
+/// an empty token — presents none, and the session cookie decides instead.
+/// The Sanctum CSRF check (`http::middleware::csrf`) reads the same rule, so
+/// the requests it exempts are exactly the ones the bearer authenticates.
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let header = headers.get(AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = header.split_once(' ')?;
     let token = token.trim();
     (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)

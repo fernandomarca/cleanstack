@@ -3,8 +3,10 @@
 //! safe `GET /login` in the JS-readable `XSRF-TOKEN` cookie, echoed back in
 //! the `X-XSRF-TOKEN` or `X-CSRF-TOKEN` header on unsafe methods, rotated on
 //! login, invalidated on logout, and answered with `419` on a mismatch —
-//! without running the handler. Safe methods are exempt and the `/api` routes
-//! stay outside the middleware. Gated on `TEST_DATABASE_URL` and
+//! without running the handler. Safe methods are exempt, and on the `/api`
+//! the same token guards the mutations the session cookie authenticates,
+//! Sanctum-style, while bearer requests stay exempt (the full contract is in
+//! `tests/inertia.rs`). Gated on `TEST_DATABASE_URL` and
 //! `TEST_REDIS_URL` (see `tests/support`).
 
 mod support;
@@ -620,7 +622,7 @@ async fn safe_methods_are_exempt_from_verification() {
 }
 
 #[tokio::test]
-async fn api_routes_are_outside_the_csrf_middleware() {
+async fn api_mutations_follow_the_sanctum_csrf_rule() {
     let (test, redis) = session_or_skip!();
     let app = test.session_app(&redis);
     let admin = seed_user(&test.db, "Admin", "admin@example.test", "admin").await;
@@ -638,15 +640,28 @@ async fn api_routes_are_outside_the_csrf_middleware() {
         .await
         .assert_created();
 
-    // And neither do cookie-authenticated ones: /api stays outside this
-    // middleware in this slice (the risk is recorded for a later decision).
-    let (cookie, _token) = log_in(&app, "admin@example.test").await;
+    // A cookie-authenticated one does: the session cookie is ambient
+    // authority, so Sanctum-style the mutation must echo the session's
+    // token or answer 419 without running the handler.
+    let (cookie, token) = log_in(&app, "admin@example.test").await;
+    let refused = app
+        .request(
+            Method::POST,
+            "/api/users",
+            None,
+            Some(new_user("by-cookie@example.test")),
+            &[("cookie", &cookie)],
+        )
+        .await;
+    assert_page_expired(&refused);
+
+    // With the token echoed back, the same mutation succeeds.
     app.request(
         Method::POST,
         "/api/users",
         None,
         Some(new_user("by-cookie@example.test")),
-        &[("cookie", &cookie)],
+        &[("cookie", &cookie), ("x-xsrf-token", &token)],
     )
     .await
     .assert_created();

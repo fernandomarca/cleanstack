@@ -284,27 +284,31 @@ async fn the_session_actor_carries_the_users_role_like_a_token_does() {
     });
 
     // A member's session reads but cannot register users: authorization stays
-    // in the use cases, fed by the session's actor.
+    // in the use cases, fed by the session's actor. The mutations echo the
+    // session's CSRF token, as a cookie-authenticated `/api` write must
+    // since the Sanctum check.
     let member_cookie = log_in(&app, "member@example.test", PASSWORD).await;
+    let member_token = xsrf_token_from_cookie(&member_cookie);
     get_with_cookie(&app, "/api/users", &member_cookie).await.assert_ok();
     app.request(
         Method::POST,
         "/api/users",
         None,
         Some(new_user.clone()),
-        &[("cookie", &member_cookie)],
+        &[("cookie", &member_cookie), ("x-xsrf-token", &member_token)],
     )
     .await
     .assert_forbidden()
     .assert_json_path("code", "forbidden");
 
     let admin_cookie = log_in(&app, "admin@example.test", PASSWORD).await;
+    let admin_token = xsrf_token_from_cookie(&admin_cookie);
     app.request(
         Method::POST,
         "/api/users",
         None,
         Some(new_user),
-        &[("cookie", &admin_cookie)],
+        &[("cookie", &admin_cookie), ("x-xsrf-token", &admin_token)],
     )
     .await
     .assert_created();

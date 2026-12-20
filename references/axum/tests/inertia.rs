@@ -4,10 +4,11 @@
 //! `X-Inertia` visit answers the page object as JSON, a stale asset version
 //! answers `409` with `X-Inertia-Location`, partial reloads honour
 //! `only`/`except`, web mutations redirect `303`, the shared props are the
-//! reference's (`auth.user`, `name`, `status`), `403`/`404` render the
-//! `Error` page, web validation redirects back with an `errors` prop while
-//! the `/api` keeps its `422`, login/logout redirect for Inertia visits and
-//! keep answering JSON for the rest, and a cookie-authenticated `/api`
+//! reference's (`auth.user`, `name`, `status`), `403`/`404`/`500` render
+//! the `Error` page, web validation redirects back with an `errors` prop
+//! while the `/api` keeps its `422`, login/logout redirect for Inertia
+//! visits and keep answering JSON for the rest, and a cookie-authenticated
+//! `/api`
 //! mutation needs the CSRF token a bearer request is exempt from. Gated on
 //! `TEST_DATABASE_URL` and `TEST_REDIS_URL` (see `tests/support`).
 
@@ -682,6 +683,49 @@ async fn a_forbidden_web_action_renders_the_error_page_with_403() {
     assert_eq!(page["props"]["error"]["status"], 403, "the error prop: {page}");
     let message = page["props"]["error"]["message"].as_str().unwrap_or_default();
     assert!(!message.is_empty(), "the error carries a message: {page}");
+
+    test.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_broken_web_request_renders_the_error_page_with_500() {
+    let (test, redis) = session_or_skip!();
+    let app = test.session_app(&redis);
+    seed_user(&test.db, "Admin", "admin@example.test", "admin").await;
+    let cookie = log_in(&app, "admin@example.test").await;
+
+    // Break the table the session guard resolves the signed-in user from:
+    // the infrastructure failure is a `500`, and the web answer is the
+    // Error page under that status, its cause nowhere in the page.
+    test.db
+        .execute_unprepared("ALTER TABLE users RENAME TO users_broken")
+        .await
+        .expect("the scratch table renames");
+
+    let response = inertia_get(&app, "/users", Some(&cookie)).await;
+    response.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.header("x-inertia"),
+        Some("true"),
+        "an Inertia answer: {:?}",
+        response.headers
+    );
+    let page = assert_page(&response, "Error", "/users");
+    assert_eq!(page["props"]["error"]["status"], 500, "the error prop: {page}");
+    assert_eq!(
+        page["props"]["error"]["message"], "Server Error",
+        "the cause stays in the log: {page}"
+    );
+
+    // A first visit gets the same page in HTML, still a 500.
+    let response = app
+        .request(Method::GET, "/users", None, None, &[("cookie", &cookie)])
+        .await;
+    response.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    let content_type = response.header("content-type").unwrap_or_default();
+    assert!(content_type.contains("text/html"), "HTML first visit: {content_type}");
+    let page = assert_page(&response, "Error", "/users");
+    assert_eq!(page["props"]["error"]["status"], 500);
 
     test.cleanup().await;
 }

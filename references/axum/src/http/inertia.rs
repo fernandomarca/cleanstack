@@ -342,14 +342,25 @@ fn split_props(list: &str) -> Vec<&str> {
 
 /// The path (and query) a referer names, whether it arrived absolute, as a
 /// browser sends it, or as the path alone. Anything else — a scheme-relative
-/// `//host`, a bare word — names no page here.
+/// `//host`, a bare word — names no page here, and neither does a path a
+/// browser would read as scheme-relative once it normalises it: `//host`,
+/// `/\host` and `/<TAB>/host` (the tab stripped in URL parsing) all leave
+/// this origin, whichever branch of the referer they arrived in, so the
+/// character after the leading slash may not be `/`, `\` or a control.
 fn referer_path(referer: &str) -> Option<String> {
-    if let Some(rest) = referer.strip_prefix('/') {
-        return (!rest.starts_with('/')).then(|| referer.to_owned());
-    }
-    let (_, after_scheme) = referer.split_once("://")?;
-    let slash = after_scheme.find('/')?;
-    Some(after_scheme[slash..].to_owned())
+    let path = if referer.starts_with('/') {
+        referer
+    } else {
+        let (_, after_scheme) = referer.split_once("://")?;
+        let slash = after_scheme.find('/')?;
+        &after_scheme[slash..]
+    };
+    let mut chars = path.chars();
+    let local = chars.next() == Some('/')
+        && chars
+            .next()
+            .is_none_or(|second| second != '/' && second != '\\' && !second.is_control());
+    local.then(|| path.to_owned())
 }
 
 /// Flashes `value` under `key` for the next page, as the reference's
@@ -379,8 +390,18 @@ fn shell(app_name: &str, component: &str, page: &Value) -> String {
 }
 
 fn shell_with_tags(app_name: &str, page: &Value, tags: &str) -> String {
-    // A `</script>` inside a prop value must not close the element early.
-    let page = page.to_string().replace("</", "<\\/");
+    // A prop value must not break out of the JSON script element: escaping
+    // only `</` still lets `<!--<script>` open a comment-and-script state
+    // the element's own close tag no longer ends where it should. Escape
+    // `<`, `>` and `&` as JSON unicode escapes (PHP's JSON_HEX_TAG |
+    // JSON_HEX_AMP, as Laravel's Inertia adapter serialises): they occur
+    // only inside string literals of the serialised page, and the client's
+    // JSON parser reads them back as the original characters.
+    let page = page
+        .to_string()
+        .replace('&', "\\u0026")
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e");
     format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -620,6 +641,30 @@ mod tests {
     }
 
     #[test]
+    fn a_referer_a_browser_would_read_as_another_host_names_no_page_here() {
+        // The three spellings of a scheme-relative URL a browser
+        // normalises to `//evil.test/…`, as the path alone and inside an
+        // absolute referer alike: none may reach the `Location`.
+        for referer in [
+            "//evil.test/phish",
+            "/\\evil.test/phish",
+            "/\t/evil.test/phish",
+            "https://example.test//evil.test/phish",
+            "https://example.test/\\evil.test/phish",
+            "https://example.test/\t/evil.test/phish",
+        ] {
+            assert_eq!(referer_path(referer), None, "{referer:?}");
+        }
+        // The local paths either branch legitimately carries still pass.
+        assert_eq!(referer_path("/").as_deref(), Some("/"));
+        assert_eq!(referer_path("/users/create").as_deref(), Some("/users/create"));
+        assert_eq!(
+            referer_path("https://example.test/users/create").as_deref(),
+            Some("/users/create")
+        );
+    }
+
+    #[test]
     fn a_redirect_back_without_a_referer_goes_to_the_form() {
         let visit = inertia_visit(&[]);
         assert_eq!(visit.redirect_back_location("/login"), "/login");
@@ -657,5 +702,30 @@ mod tests {
         );
         let minimal = shell_with_tags("Axum", &page, "");
         assert!(!minimal.contains("/build/"), "no build, no asset tags: {minimal}");
+    }
+
+    #[test]
+    fn the_shell_escapes_html_metacharacters_in_props() {
+        // `<!--<script>` survived the old `</`-only escape and broke the
+        // shell; `<`, `>` and `&` now serialise as JSON unicode escapes,
+        // which the client's parser reads back unchanged.
+        let page = json!({
+            "component": "Welcome",
+            "props": { "x": "<!--<script>alert(1)</script>", "y": "a & b > c" },
+        });
+        let html = shell_with_tags("Axum", &page, "");
+        assert!(!html.contains("<!--"), "no comment opens in the shell: {html}");
+        assert!(
+            html.contains("\\u003c!--\\u003cscript\\u003ealert(1)\\u003c/script\\u003e"),
+            "the prop is escaped, not dropped: {html}"
+        );
+        assert!(html.contains("a \\u0026 b \\u003e c"), "{html}");
+        let embedded = html
+            .split("type=\"application/json\">")
+            .nth(1)
+            .and_then(|rest| rest.split("</script>").next())
+            .expect("the page object element");
+        let parsed: Value = serde_json::from_str(embedded).expect("the embedded page parses");
+        assert_eq!(parsed, page, "the escapes round-trip through JSON");
     }
 }

@@ -11,7 +11,8 @@ Laravel for Rust recebe: `core/domain` e `core/application`, sua infraestrutura 
 `core/infrastructure` (a unit of work ambiente, o outbox transacional, o inbox
 idempotente), migrations em Rust na crate `migration` e a borda HTTP em `src/http/`, com a
 raiz de composição em `src/use_cases/`. Um binário roda todos os processos, com os nomes de
-comando da referência: `cargo run -- migrate`, `db:seed`, `user:token <email>`,
+comando da referência: `cargo run -- key:generate` (escreve um `APP_KEY` novo no
+`.env`), `migrate`, `db:seed`, `user:token <email>`,
 `outbox:relay`, `outbox:retry`, `outbox:prune`, `queue:work` (jobs tipados no apalis com
 Redis: o relay do outbox, o e-mail de boas-vindas por lettre ou pelo driver de log, os
 listeners de auditoria) e `schedule:work` (relay a cada minuto, prune diário). Cresça
@@ -25,6 +26,7 @@ dia. As páginas (`--inertia`) chegam na fase 3 da ADR 0008.
 
 ```shell
 cp .env.example .env   # DATABASE_URL e REDIS_URL batem com o compose.yaml
+cargo run -- key:generate   # escreve um APP_KEY novo no .env
 docker compose up -d   # PostgreSQL e Redis
 cargo run -- migrate && cargo run -- db:seed
 cargo run              # http://127.0.0.1:8000/api/health e /docs

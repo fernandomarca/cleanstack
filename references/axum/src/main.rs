@@ -1,5 +1,5 @@
 //! One binary, several processes (ADR 0008): with no subcommand it serves HTTP;
-//! with one it runs the console command — `migrate`, `db:seed`, `user:token`, the
+//! with one it runs the console command — `key:generate`, `migrate`, `db:seed`, `user:token`, the
 //! `outbox:*` commands, `queue:work`, `schedule:work` — and exits with its code.
 //! The container image is the same binary; the command picks the process.
 

@@ -13,7 +13,11 @@ contextos, a unit of work ambiente, que se propaga por um `task_local` e aninha 
 savepoint, o outbox transacional com seu relay, o inbox idempotente), migrations em Rust na
 crate `migration`, na mesma sequência das da referência Laravel for Rust, e a borda HTTP: o
 mesmo contrato `/api` da referência — recursos de usuários e pedidos, tokens bearer
-emitidos e revogados em `/api/tokens`, os mesmos status, JSON de erro com códigos
+emitidos e revogados em `/api/tokens`, login e logout por sessão em `/login` e
+`/logout` (sessões no servidor em Redis via tower-sessions, cookie assinado e
+`HttpOnly`, os mesmos erros de credencial e o mesmo lockout de cinco falhas da
+emissão de tokens, e o cookie autenticando como o mesmo actor de um token bearer),
+os mesmos status, JSON de erro com códigos
 estáveis, erros `422` por campo, paginação e correlation ids — com handlers finos em
 unidades `src/http/handlers/api/<contexto>/<recurso>/` ligadas por `src/http/registry.rs`
 e a raiz de composição em `src/use_cases/`.
@@ -23,7 +27,12 @@ serve HTTP; `cargo run -- <comando>` roda o console (`src/console/`, clap): `mig
 `migrate:rollback`, `db:seed` (usuários de demonstração e o admin `test@example.com` /
 `password`, mais os preços do exemplo), `user:token <email>`, `outbox:relay`,
 `outbox:retry [--id]`, `outbox:prune [--days]`, `queue:work`, `schedule:work` e `list`.
-Ainda não há `key:generate`: nada lê um `APP_KEY` até as sessões chegarem na fase 3. Os
+O `key:generate` escreve um `APP_KEY` novo no `.env` (criando o arquivo se não
+existir, mantendo as outras variáveis): a chave assina o cookie de sessão e é
+obrigatória fora de `local` e `testing` — sem ela ali,
+`/login` e `/logout` respondem `503` (`app_key_unavailable`) em vez de assinar com
+uma chave fraca, enquanto `local` e `testing` usam uma chave efêmera, cujas sessões
+não sobrevivem a um reinício. Os
 jobs são tipados e enfileirados no apalis com Redis (`QUEUE_CONNECTION=redis`,
 `REDIS_URL`; `memory` os mantém no processo, para testes): registrar um evento do outbox
 despacha o job de relay depois do commit, a entrega enfileira o e-mail de boas-vindas
@@ -45,13 +54,15 @@ Dois comportamentos da borda merecem atenção. Sem `DATABASE_URL` (ou com o ban
 inalcançável na subida), a aplicação continua respondendo `/api/health` e `/api/version`, e
 as rotas que precisam do banco respondem `503` com o código `database_unavailable`; uma
 fila inalcançável tem o mesmo formato — as escritas continuam registrando seus eventos do
-outbox e o relay do scheduler os entrega. E o lockout de tokens — cinco tentativas falhas
-por e-mail e IP travam o `POST /api/tokens` por um minuto — conta na memória deste
-processo, onde a referência conta no cache dela: ele zera ao reiniciar e não é
-compartilhado entre réplicas, até uma loja compartilhada chegar com as sessões.
+outbox e o relay do scheduler os entrega. E os lockouts de credencial — cinco tentativas falhas
+por e-mail e IP travam o `POST /api/tokens` e, contado à parte, o `POST /login`
+por um minuto — contam na memória deste processo, onde a referência conta no cache
+dela: zeram ao reiniciar e não são compartilhados entre réplicas, embora as sessões
+em si vivam no Redis.
 
 ```shell
 cp .env.example .env   # DATABASE_URL e REDIS_URL batem com o compose.yaml
+cargo run -- key:generate   # escreve um APP_KEY novo no .env
 docker compose up -d   # PostgreSQL e Redis
 cargo run -- migrate
 cargo run -- db:seed   # usuários de demonstração, o admin test@example.com / password, e preços
@@ -64,7 +75,7 @@ cargo test --workspace
 As suítes de banco (contratos dos ports, outbox, inbox, unit of work, console, fila,
 scheduler e os testes de feature HTTP) rodam contra um PostgreSQL descartável que cada
 teste cria e apaga pelas migrations. Aponte `TEST_DATABASE_URL` para um banco cujo usuário
-possa criar bancos ao lado dele, e `TEST_REDIS_URL` para um Redis que as suítes de fila
+possa criar bancos ao lado dele, e `TEST_REDIS_URL` para um Redis que as suítes de fila e de sessão
 possam usar, e elas rodam de verdade; sem eles, imprimem que estão pulando e passam:
 
 ```shell

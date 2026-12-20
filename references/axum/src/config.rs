@@ -1,7 +1,7 @@
 //! Configuration from the environment, loaded from `.env` when present (ADR 0008).
 //! The names mirror the Laravel for Rust reference's `.env.example` where the two
 //! frameworks share a setting, so an operator moving between them reads the same
-//! file: `DATABASE_URL`, `REDIS_URL`, `QUEUE_CONNECTION`, `MAIL_*`.
+//! file: `APP_KEY`, `DATABASE_URL`, `REDIS_URL`, `QUEUE_CONNECTION`, `MAIL_*`.
 
 use std::env;
 use std::net::SocketAddr;
@@ -19,6 +19,15 @@ pub struct Config {
     /// elsewhere, where it is not — the same rule an API-only Laravel for Rust project
     /// follows (ADR 0006).
     pub env: String,
+    /// The application's secret (`APP_KEY`), signing the session cookie. Required
+    /// outside `local` and `testing`, and at least 32 characters there
+    /// (`key:generate` writes 64): without one, or with a shorter one, the session
+    /// endpoints answer `503` (`app_key_unavailable`) rather than sign with a weak
+    /// or ephemeral key, as a Laravel application refuses to run keyless in
+    /// production. In `local` and `testing` a missing key falls back to an
+    /// ephemeral one, so development and the suites need no key ceremony; sessions
+    /// simply do not survive a restart.
+    pub app_key: Option<String>,
     /// Where the web server listens.
     pub addr: SocketAddr,
     /// The PostgreSQL connection string; `None` until a database is configured, so the
@@ -26,7 +35,7 @@ pub struct Config {
     /// routes that need the database answer `503` while it is absent, and the console
     /// commands that need it say so and exit nonzero.
     pub database_url: Option<String>,
-    /// Where Redis lives (`REDIS_URL`), the queue's backend.
+    /// Where Redis lives (`REDIS_URL`): the queue's backend and the session store.
     pub redis_url: String,
     /// Which queue backend dispatches go to (`QUEUE_CONNECTION`): `redis`, or
     /// `memory` for tests and single-process development.
@@ -57,6 +66,7 @@ impl Config {
         Ok(Self {
             name: set("APP_NAME").unwrap_or_else(|| "Axum Clean".to_owned()),
             env: set("APP_ENV").unwrap_or_else(|| "production".to_owned()),
+            app_key: set("APP_KEY"),
             addr: addr
                 .parse()
                 .map_err(|_| format!("APP_ADDR=`{addr}` is not an address such as 127.0.0.1:8000"))?,
@@ -71,6 +81,16 @@ impl Config {
     /// Whether this is a developer's machine, the only place `/docs` is served.
     pub fn is_local(&self) -> bool {
         self.env == "local"
+    }
+
+    /// Whether sessions may run: an `APP_KEY` of at least 32 characters is
+    /// configured, or this is `local` or `testing`, where an ephemeral signing
+    /// key is acceptable (see `app_key`). A shorter key outside those
+    /// environments counts as no key at all, so the session endpoints answer
+    /// the same `503` (`app_key_unavailable`) as a missing one.
+    pub fn sessions_configured(&self) -> bool {
+        matches!(self.env.as_str(), "local" | "testing")
+            || self.app_key.as_deref().is_some_and(|key| key.chars().count() >= 32)
     }
 
     /// Builds the queue this configuration asks for, connecting to Redis eagerly so a
@@ -100,6 +120,11 @@ mod tests {
         let config = Config::from_vars(|_| None).unwrap();
         assert_eq!(config.addr.to_string(), "127.0.0.1:8000");
         assert!(config.database_url.is_none());
+        assert!(config.app_key.is_none());
+        assert!(
+            !config.sessions_configured(),
+            "production without APP_KEY runs no sessions"
+        );
         assert!(!config.is_local(), "docs stay off until APP_ENV=local");
         assert_eq!(config.queue_connection, "redis");
         assert_eq!(config.redis_url, "redis://127.0.0.1:6379");
@@ -123,5 +148,33 @@ mod tests {
         let config = Config::from_vars(|_| Some(String::new())).unwrap();
         assert_eq!(config.name, "Axum Clean");
         assert!(config.database_url.is_none());
+    }
+
+    #[test]
+    fn a_short_app_key_counts_as_unset_outside_local_and_testing() {
+        let with_key = |env: &str, key: String| {
+            Config::from_vars(|name| match name {
+                "APP_ENV" => Some(env.to_owned()),
+                "APP_KEY" => Some(key.clone()),
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(
+            !with_key("production", "too-short".to_owned()).sessions_configured(),
+            "production with a short APP_KEY runs no sessions"
+        );
+        assert!(
+            !with_key("production", "k".repeat(31)).sessions_configured(),
+            "31 characters is still too short"
+        );
+        assert!(
+            with_key("production", "k".repeat(32)).sessions_configured(),
+            "32 characters is enough"
+        );
+        assert!(
+            with_key("testing", "too-short".to_owned()).sessions_configured(),
+            "testing needs no key ceremony, short key included"
+        );
     }
 }

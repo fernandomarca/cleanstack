@@ -1,5 +1,6 @@
-//! Bearer-token authentication: how a token is stored (its SHA-256 hash, never the token
-//! itself) and how repeated credential failures lock the issuing endpoint.
+//! Credential authentication guards: how an API token is stored (its SHA-256 hash,
+//! never the token itself) and how repeated credential failures lock the endpoints
+//! that check credentials — token issuing and session login, each with its own count.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -22,23 +23,25 @@ impl ApiTokens {
 const MAX_FAILURES: usize = 5;
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// The lockout behind `POST /api/tokens`: five failed attempts per email and IP lock the
-/// endpoint for a minute, and a success clears the count.
+/// The lockout behind a credential endpoint (`POST /api/tokens`, `POST /login`):
+/// five failed attempts per email and IP lock it for a minute, and a success clears
+/// the count. Each endpoint holds its own, as the reference keys its limiters apart,
+/// so failing at one never locks the other.
 ///
-/// The reference keeps this count in its cache (Redis or the database). This phase has
-/// neither store wired for the edge, so the count lives in this process's memory: it
+/// The reference keeps this count in its cache (Redis or the database). Here the
+/// count lives in this process's memory, beside the sessions' Redis store: it
 /// resets on restart and is not shared between replicas, which makes it a brake on
 /// guessing rather than a guarantee. The three operations mirror the reference's rate
 /// limiter (`check`, `hit`, `clear`) so a shared store can replace the map behind them
-/// when queues and sessions bring Redis (ADR 0008) without touching the handler. A
+/// when a shared store is worth it (ADR 0008) without touching the handlers. A
 /// table was the alternative; an ephemeral throttle does not earn a migration and a
 /// pruning job of its own.
 #[derive(Default)]
-pub struct TokenLockout {
+pub struct CredentialLockout {
     failures: Mutex<HashMap<(String, String), VecDeque<Instant>>>,
 }
 
-impl TokenLockout {
+impl CredentialLockout {
     /// `Err(retry_after)` when this email and IP are locked out.
     pub fn check(&self, email: &str, ip: &str) -> Result<(), Duration> {
         let mut failures = self.failures.lock().expect("the lockout lock is not poisoned");
@@ -76,11 +79,11 @@ fn prune(failures: &mut VecDeque<Instant>) -> &mut VecDeque<Instant> {
 
 #[cfg(test)]
 mod tests {
-    use super::TokenLockout;
+    use super::CredentialLockout;
 
     #[test]
     fn five_failures_lock_and_a_success_clears() {
-        let lockout = TokenLockout::default();
+        let lockout = CredentialLockout::default();
         for _ in 0..4 {
             lockout.hit("jane@example.com", "127.0.0.1");
             assert!(lockout.check("jane@example.com", "127.0.0.1").is_ok());

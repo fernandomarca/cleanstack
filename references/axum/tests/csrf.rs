@@ -10,7 +10,7 @@
 mod support;
 
 use axum::http::{Method, StatusCode};
-use serde_json::{Value, json};
+use serde_json::json;
 use support::{
     PASSWORD, TestApp, TestResponse, cookie_pair, cookie_value, csrf_handshake, seed_user, set_cookie_header,
     set_cookie_headers,
@@ -131,8 +131,14 @@ async fn get_login_emits_a_js_readable_xsrf_cookie_and_a_guest_session() {
         response.status,
         response.text
     );
-    // JSON, like the rest of this edge until the Inertia pages arrive.
-    let _: Value = response.json();
+    // The login page itself: HTML carrying the `Auth/Login` page object.
+    let content_type = response.header("content-type").unwrap_or_default();
+    assert!(content_type.contains("text/html"), "GET /login is HTML: {content_type}");
+    assert!(
+        response.text.contains("Auth/Login"),
+        "GET /login carries the login page object: {}",
+        response.text
+    );
 
     let xsrf = set_cookie_header(&response, "XSRF-TOKEN")
         .unwrap_or_else(|| panic!("GET /login sets XSRF-TOKEN: {:?}", set_cookie_headers(&response)));

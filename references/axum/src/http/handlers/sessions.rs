@@ -1,8 +1,9 @@
-//! Session login and logout, the JSON counterpart of the Laravel for Rust
+//! Session login and logout, the counterpart of the Laravel for Rust
 //! reference's web session routes (`GET /login`, `POST /login`, `POST /logout`):
-//! the safe `GET` opens (or reuses) the guest session and issues its CSRF token
-//! in the JS-readable `XSRF-TOKEN` cookie (see `http::csrf`) — the login page's
-//! stand-in until the Inertia pages arrive — valid credentials open a
+//! the safe `GET` renders the `Auth/Login` Inertia page, opens (or reuses)
+//! the guest session and issues its CSRF token
+//! in the JS-readable `XSRF-TOKEN` cookie (see `http::csrf`); valid
+//! credentials open a
 //! server-side session in Redis (see `http::sessions`), rotate that token, and
 //! the answer carries its signed, `HttpOnly` cookie beside the rotated one;
 //! logout flushes the session, which deletes the record and clears both
@@ -22,14 +23,16 @@ use axum::response::{IntoResponse, Response};
 use domain::identity::PasswordHash;
 use infrastructure::identity::{Argon2PasswordHasher, SeaOrmApiTokens};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Map, json};
 use tower_sessions::Session;
 use validator::Validate;
 
 use crate::AppState;
+use crate::http::actor::session_user;
 use crate::http::csrf;
 use crate::http::errors::HttpError;
 use crate::http::handlers::api::tokens::PeerIp;
+use crate::http::inertia::Inertia;
 use crate::http::sessions::USER_ID_KEY;
 use crate::http::validation::{Input, Validated, trim};
 
@@ -51,22 +54,27 @@ impl Input for Login {
     }
 }
 
-/// The login page's JSON stand-in: opens (or reuses) the session and answers
-/// with its CSRF token in the `XSRF-TOKEN` cookie, minting one for a fresh
-/// guest session and keeping the current one otherwise, so the page that
-/// already holds it is never rotated out from under.
-pub async fn create(State(state): State<AppState>, session: Session) -> Result<Response, HttpError> {
+/// The login page: renders `Auth/Login` through the Inertia adapter,
+/// opens (or reuses) the session and answers with its CSRF token in the
+/// `XSRF-TOKEN` cookie, minting one for a fresh guest session and keeping
+/// the current one otherwise, so the page that already holds it is never
+/// rotated out from under.
+pub async fn create(State(state): State<AppState>, session: Session, inertia: Inertia) -> Result<Response, HttpError> {
     state.require_db()?;
     if !state.config.sessions_configured() {
         return Err(HttpError::app_key_unavailable());
     }
     let token = csrf::token(&session).await?;
+    let user = session_user(&state, &session).await?;
 
-    Ok((
-        [(header::SET_COOKIE, csrf::cookie(&state.config, &token))],
-        Json(json!({ "message": "Login." })),
-    )
-        .into_response())
+    let mut response = inertia.render(&state, user.as_ref(), "Auth/Login", Map::new());
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        csrf::cookie(&state.config, &token)
+            .parse()
+            .expect("the CSRF cookie is a header value"),
+    );
+    Ok(response)
 }
 
 /// Sign in: opens a session and answers with its cookie.

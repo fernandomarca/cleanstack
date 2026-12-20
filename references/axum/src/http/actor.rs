@@ -4,8 +4,10 @@
 
 use application::Actor;
 use axum::extract::FromRequestParts;
-use axum::http::header::AUTHORIZATION;
+use axum::http::header::{AUTHORIZATION, LOCATION};
 use axum::http::request::Parts;
+use axum::http::{Method, StatusCode};
+use axum::response::{IntoResponse, Response};
 use infrastructure::identity::{SeaOrmApiTokens, UserModel};
 use tower_sessions::Session;
 use uuid::Uuid;
@@ -47,17 +49,70 @@ impl FromRequestParts<AppState> for Authenticated {
                 let session = Session::from_request_parts(parts, state)
                     .await
                     .map_err(|_| HttpError::unauthenticated())?;
-                let user_id: Option<Uuid> = session.get(USER_ID_KEY).await.map_err(HttpError::internal)?;
-                match user_id {
-                    Some(user_id) => users.user_by_id(user_id).await.map_err(HttpError::internal)?,
-                    None => None,
-                }
+                session_user(state, &session).await?
             }
         };
 
         user.map(|user| Self(actor(&user)))
             .ok_or_else(HttpError::unauthenticated)
     }
+}
+
+/// The user a session cookie signs in, when it signs anyone in: no stored
+/// user id is a guest, a removed user's session resolves to a guest too,
+/// and a stored id with no database to resolve it against is the `503`.
+/// The web pages read their shared `auth.user` from here.
+pub async fn session_user(state: &AppState, session: &Session) -> Result<Option<UserModel>, HttpError> {
+    let user_id: Option<Uuid> = session.get(USER_ID_KEY).await.map_err(HttpError::internal)?;
+    match user_id {
+        Some(user_id) => {
+            let db = state.require_db()?;
+            SeaOrmApiTokens::new(db.clone())
+                .user_by_id(user_id)
+                .await
+                .map_err(HttpError::internal)
+        }
+        None => Ok(None),
+    }
+}
+
+/// The signed-in user a web page requires, from the session cookie alone —
+/// a bearer token does not open the web pages, as the reference's web guard
+/// is the session one. A guest is redirected to the login page instead of
+/// answered `401`: `302` for a visit, `303` for a mutation, so the client
+/// lands on the form with a `GET` either way. Without a database, or an
+/// `APP_KEY` outside `local` and `testing`, the answer is the session
+/// endpoints' `503`, since no session could have been opened.
+pub struct SessionUser(pub UserModel);
+
+impl FromRequestParts<AppState> for SessionUser {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        if let Err(error) = state.require_db() {
+            return Err(error.into_response());
+        }
+        if !state.config.sessions_configured() {
+            return Err(HttpError::app_key_unavailable().into_response());
+        }
+        let session = Session::from_request_parts(parts, state)
+            .await
+            .map_err(|_| redirect_to_login(&parts.method))?;
+        match session_user(state, &session).await {
+            Ok(Some(user)) => Ok(Self(user)),
+            Ok(None) => Err(redirect_to_login(&parts.method)),
+            Err(error) => Err(error.into_response()),
+        }
+    }
+}
+
+fn redirect_to_login(method: &Method) -> Response {
+    let status = if matches!(*method, Method::GET | Method::HEAD) {
+        StatusCode::FOUND
+    } else {
+        StatusCode::SEE_OTHER
+    };
+    (status, [(LOCATION.as_str(), "/login")]).into_response()
 }
 
 /// The use cases' view of a stored user.

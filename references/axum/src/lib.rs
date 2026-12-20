@@ -104,8 +104,9 @@ impl AppState {
     }
 }
 
-/// The whole HTTP edge: `/api`, the web session routes (`/login`, `/logout`), the
-/// documentation at `/docs` on a developer's machine, sessions in Redis (from
+/// The whole HTTP edge: `/api`, the web routes (the Inertia pages and the
+/// session routes), the documentation at `/docs` on a developer's machine,
+/// sessions in Redis (from
 /// `config.redis_url`), correlation ids and CORS around all of it, and JSON for
 /// the routes that do not exist.
 pub fn router(state: AppState) -> Router {

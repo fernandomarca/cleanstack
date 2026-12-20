@@ -76,6 +76,7 @@ src/http/actor.rs
 src/http/csrf.rs
 src/http/errors.rs
 src/http/guards.rs
+src/http/inertia.rs
 src/http/openapi.rs
 src/http/pagination.rs
 src/http/registry.rs
@@ -85,6 +86,8 @@ src/http/middleware
 src/http/handlers/mod.rs
 src/http/handlers/health.rs
 src/http/handlers/sessions.rs
+src/http/handlers/users.rs
+src/http/handlers/welcome.rs
 src/http/handlers/api/mod.rs
 src/http/handlers/api/identity
 src/http/handlers/api/tokens.rs

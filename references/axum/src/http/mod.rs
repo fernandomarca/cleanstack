@@ -3,6 +3,7 @@ pub mod csrf;
 pub mod errors;
 pub mod guards;
 pub mod handlers;
+pub mod inertia;
 pub mod middleware;
 pub mod openapi;
 pub mod pagination;

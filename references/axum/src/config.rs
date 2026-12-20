@@ -83,6 +83,13 @@ impl Config {
         self.env == "local"
     }
 
+    /// Whether cookies are `Secure`: everywhere but `local` and `testing`, where
+    /// plain HTTP is the point. The session cookie and the CSRF cookie follow
+    /// the same rule.
+    pub fn secure_cookies(&self) -> bool {
+        !matches!(self.env.as_str(), "local" | "testing")
+    }
+
     /// Whether sessions may run: an `APP_KEY` of at least 32 characters is
     /// configured, or this is `local` or `testing`, where an ephemeral signing
     /// key is acceptable (see `app_key`). A shorter key outside those

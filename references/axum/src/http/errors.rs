@@ -63,6 +63,17 @@ impl HttpError {
         }
     }
 
+    /// An unsafe web request whose CSRF header does not match the session's
+    /// token: Laravel's `419`, answered by the verification middleware before
+    /// the handler runs (see `http::csrf`).
+    pub fn csrf_token_mismatch() -> Self {
+        Self::Coded {
+            status: StatusCode::from_u16(419).expect("419 is a valid status code"),
+            code: "csrf_token_mismatch",
+            message: "Page Expired.".to_owned(),
+        }
+    }
+
     /// An infrastructure failure: logged with its cause, answered without it.
     pub fn internal(source: impl std::fmt::Display) -> Self {
         tracing::error!(error = %source, "infrastructure failure");

@@ -11,7 +11,10 @@ mod support;
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use support::{PASSWORD, TestApp, TestResponse, seed_user, seed_user_with_hash};
+use support::{
+    PASSWORD, TestApp, TestResponse, cookie_pair, csrf_handshake, seed_user, seed_user_with_hash, set_cookie_headers,
+    xsrf_token_from_cookie,
+};
 
 /// Both gates, Redis first so a missing Redis skips before a scratch database
 /// exists to leak.
@@ -23,22 +26,22 @@ macro_rules! session_or_skip {
     }};
 }
 
-/// The `name=value` pair of the first `Set-Cookie` a response carries, ready to
-/// send back as a `Cookie` header. The cookie's name is the session store's
-/// choice; what matters is that it is set, `HttpOnly`, and authenticates.
+/// The `name=value` pair of the session `Set-Cookie` a response carries,
+/// ready to send back as a `Cookie` header: the `HttpOnly` one, not the
+/// JS-readable `XSRF-TOKEN`. The cookie's name is the session store's choice;
+/// what matters is that it is set, `HttpOnly`, and authenticates.
 fn session_cookie(response: &TestResponse) -> String {
-    let header = response
-        .headers
-        .get_all("set-cookie")
-        .iter()
-        .next()
-        .unwrap_or_else(|| panic!("no session cookie set ({}): {}", response.status, response.text))
-        .to_str()
-        .expect("the cookie header is text");
-    assert!(
-        header.to_lowercase().contains("httponly"),
-        "the session cookie is HttpOnly: {header}"
-    );
+    let header = set_cookie_headers(response)
+        .into_iter()
+        .find(|header| header.to_lowercase().contains("httponly") && !header.starts_with("XSRF-TOKEN="))
+        .unwrap_or_else(|| {
+            panic!(
+                "no session cookie set ({}): {} ({:?})",
+                response.status,
+                response.text,
+                set_cookie_headers(response)
+            )
+        });
     let pair = header.split(';').next().unwrap_or_default().trim();
     let (name, value) = pair.split_once('=').unwrap_or_default();
     assert!(
@@ -48,11 +51,30 @@ fn session_cookie(response: &TestResponse) -> String {
     pair.to_owned()
 }
 
-/// Logs in and returns the session cookie pair, asserting the happy path.
+/// `POST /login` the way a browser posts it since the CSRF slice: handshake
+/// for the guest session and its token, then post echoing the token.
+async fn post_login(app: &TestApp, email: &str, password: &str) -> TestResponse {
+    post_login_body(app, json!({ "email": email, "password": password })).await
+}
+
+/// `post_login` with a body of the caller's shaping, for the validation cases.
+async fn post_login_body(app: &TestApp, body: serde_json::Value) -> TestResponse {
+    let (cookie, token) = csrf_handshake(app).await;
+    app.request(
+        Method::POST,
+        "/login",
+        None,
+        Some(body),
+        &[("cookie", &cookie), ("x-xsrf-token", &token)],
+    )
+    .await
+}
+
+/// Logs in and returns the combined cookie header of the authenticated
+/// session (session pair plus the rotated `XSRF-TOKEN` pair), asserting the
+/// happy path.
 async fn log_in(app: &TestApp, email: &str, password: &str) -> String {
-    let response = app
-        .post("/login", None, json!({ "email": email, "password": password }))
-        .await;
+    let response = post_login(app, email, password).await;
     assert!(
         response.status.is_success(),
         "login succeeds ({}): {}",
@@ -64,7 +86,27 @@ async fn log_in(app: &TestApp, email: &str, password: &str) -> String {
         "the login answer leaks no credential material: {}",
         response.text
     );
-    session_cookie(&response)
+    let xsrf = cookie_pair(&response, "XSRF-TOKEN").unwrap_or_else(|| {
+        panic!(
+            "login sets the rotated XSRF-TOKEN cookie: {:?}",
+            set_cookie_headers(&response)
+        )
+    });
+    format!("{}; {xsrf}", session_cookie(&response))
+}
+
+/// `POST /logout` echoing the token inside the combined cookie header
+/// `log_in` returned, as a browser would.
+async fn log_out(app: &TestApp, cookie: &str) -> TestResponse {
+    let token = xsrf_token_from_cookie(cookie);
+    app.request(
+        Method::POST,
+        "/logout",
+        None,
+        None,
+        &[("cookie", cookie), ("x-xsrf-token", &token)],
+    )
+    .await
 }
 
 async fn get_with_cookie(app: &TestApp, path: &str, cookie: &str) -> TestResponse {
@@ -91,13 +133,7 @@ async fn wrong_credentials_open_no_session_and_reveal_nothing() {
     let app = test.session_app(&redis);
     seed_user(&test.db, "Session User", "session@example.test", "member").await;
 
-    let wrong_password = app
-        .post(
-            "/login",
-            None,
-            json!({ "email": "session@example.test", "password": "wrong" }),
-        )
-        .await;
+    let wrong_password = post_login(&app, "session@example.test", "wrong").await;
     wrong_password.assert_invalid(&["email"]);
     assert_eq!(
         wrong_password.json()["errors"]["email"][0],
@@ -106,19 +142,16 @@ async fn wrong_credentials_open_no_session_and_reveal_nothing() {
 
     // An unknown email answers identically, so the endpoint cannot be used to
     // enumerate accounts.
-    let unknown_email = app
-        .post(
-            "/login",
-            None,
-            json!({ "email": "nobody@example.test", "password": "anything" }),
-        )
-        .await;
+    let unknown_email = post_login(&app, "nobody@example.test", "anything").await;
     unknown_email.assert_invalid(&["email"]);
     assert_eq!(unknown_email.json(), wrong_password.json());
 
-    // Whatever cookie a failed login may set, it does not authenticate.
+    // Whatever session cookie a failed login may set, it does not authenticate.
     for response in [&wrong_password, &unknown_email] {
-        if response.headers.get("set-cookie").is_some() {
+        let has_session_cookie = set_cookie_headers(response)
+            .into_iter()
+            .any(|header| header.to_lowercase().contains("httponly") && !header.starts_with("XSRF-TOKEN="));
+        if has_session_cookie {
             let cookie = session_cookie(response);
             get_with_cookie(&app, "/api/users", &cookie).await.assert_unauthorized();
         }
@@ -132,16 +165,16 @@ async fn login_input_is_validated_like_the_rest_of_the_edge() {
     let (test, redis) = session_or_skip!();
     let app = test.session_app(&redis);
 
-    app.post("/login", None, json!({}))
+    post_login_body(&app, json!({}))
         .await
         .assert_invalid(&["email", "password"]);
-    app.post("/login", None, json!({ "password": PASSWORD }))
+    post_login_body(&app, json!({ "password": PASSWORD }))
         .await
         .assert_invalid(&["email"]);
-    app.post("/login", None, json!({ "email": "not-an-email", "password": PASSWORD }))
+    post_login_body(&app, json!({ "email": "not-an-email", "password": PASSWORD }))
         .await
         .assert_invalid(&["email"]);
-    app.post("/login", None, json!({ "email": "session@example.test" }))
+    post_login_body(&app, json!({ "email": "session@example.test" }))
         .await
         .assert_invalid(&["password"]);
 
@@ -156,18 +189,12 @@ async fn repeated_login_failures_are_throttled() {
     let wrong = json!({ "email": "throttled@example.test", "password": "wrong" });
 
     for _ in 0..5 {
-        app.post("/login", None, wrong.clone()).await.assert_invalid(&["email"]);
+        post_login_body(&app, wrong.clone()).await.assert_invalid(&["email"]);
     }
 
     // The sixth attempt is refused even with the right password, like the
     // reference's five-per-minute lockout by email and IP.
-    let response = app
-        .post(
-            "/login",
-            None,
-            json!({ "email": "throttled@example.test", "password": PASSWORD }),
-        )
-        .await;
+    let response = post_login(&app, "throttled@example.test", PASSWORD).await;
     response
         .assert_status(StatusCode::TOO_MANY_REQUESTS)
         .assert_json_path("message", "Too Many Attempts.");
@@ -187,12 +214,12 @@ async fn a_successful_login_clears_the_failure_counter() {
     let wrong = json!({ "email": "forgiven@example.test", "password": "wrong" });
 
     for _ in 0..4 {
-        app.post("/login", None, wrong.clone()).await.assert_invalid(&["email"]);
+        post_login_body(&app, wrong.clone()).await.assert_invalid(&["email"]);
     }
     log_in(&app, "forgiven@example.test", PASSWORD).await;
     // Four more failures stay under the limit only if the success reset it.
     for _ in 0..4 {
-        app.post("/login", None, wrong.clone()).await.assert_invalid(&["email"]);
+        post_login_body(&app, wrong.clone()).await.assert_invalid(&["email"]);
     }
     log_in(&app, "forgiven@example.test", PASSWORD).await;
 
@@ -207,9 +234,7 @@ async fn logout_ends_the_session_server_side_and_clears_the_cookie() {
     let cookie = log_in(&app, "leaving@example.test", PASSWORD).await;
     get_with_cookie(&app, "/api/users", &cookie).await.assert_ok();
 
-    let response = app
-        .request(Method::POST, "/logout", None, None, &[("cookie", &cookie)])
-        .await;
+    let response = log_out(&app, &cookie).await;
     assert!(
         response.status.is_success(),
         "logout succeeds ({}): {}",
@@ -299,7 +324,9 @@ async fn no_session_a_bogus_session_and_a_tampered_cookie_are_unauthenticated() 
         .assert_json_path("message", "Unauthenticated.");
 
     let cookie = log_in(&app, "guarded@example.test", PASSWORD).await;
-    let (name, value) = cookie.split_once('=').unwrap();
+    // The session pair alone, without the XSRF-TOKEN pair beside it.
+    let session_pair = cookie.split(';').next().unwrap_or_default().trim();
+    let (name, value) = session_pair.split_once('=').unwrap();
 
     get_with_cookie(&app, "/api/users", &format!("{name}=bogus"))
         .await
@@ -386,13 +413,9 @@ async fn a_registered_password_is_stored_as_argon2id_and_logs_in_against_the_has
 
     // The hash made at registration verifies at login; a wrong password does not.
     log_in(&app, "registered@example.test", "a-secure-password-123").await;
-    app.post(
-        "/login",
-        None,
-        json!({ "email": "registered@example.test", "password": "a-secure-password-124" }),
-    )
-    .await
-    .assert_invalid(&["email"]);
+    post_login(&app, "registered@example.test", "a-secure-password-124")
+        .await
+        .assert_invalid(&["email"]);
 
     test.cleanup().await;
 }
@@ -406,13 +429,9 @@ async fn a_plaintext_stored_password_never_authenticates() {
     // exact stored text must not sign in.
     seed_user_with_hash(&test.db, "Legacy", "legacy@example.test", "member", PASSWORD).await;
 
-    app.post(
-        "/login",
-        None,
-        json!({ "email": "legacy@example.test", "password": PASSWORD }),
-    )
-    .await
-    .assert_invalid(&["email"]);
+    post_login(&app, "legacy@example.test", PASSWORD)
+        .await
+        .assert_invalid(&["email"]);
 
     test.cleanup().await;
 }
@@ -424,7 +443,9 @@ async fn without_an_app_key_sessions_are_unavailable_outside_local_environments(
 
     // No APP_KEY is configured for this application (the support config sets
     // none). In production that must be explicit — sessions answer 503 with a
-    // stable code — never a silently weak or ephemeral signing key.
+    // stable code — never a silently weak or ephemeral signing key. Posted
+    // without a CSRF handshake on purpose: a keyless application cannot issue
+    // a token either, so the 503 is the answer either way.
     let app = test.session_app_in_env(&redis, "production");
     let response = app
         .post(
@@ -451,6 +472,9 @@ async fn without_an_app_key_sessions_are_unavailable_outside_local_environments(
 #[tokio::test]
 async fn session_endpoints_answer_503_without_a_database() {
     let app = TestApp::without_database("testing");
+
+    // Posted without a CSRF handshake: with no database the endpoints answer
+    // their 503 rather than a CSRF mismatch.
 
     app.post(
         "/login",

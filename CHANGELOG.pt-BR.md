@@ -15,6 +15,14 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
 
 ### Adicionado
 
+- Projetos Axum ganham proteção CSRF nas rotas web, como no grupo web do Laravel:
+  o `GET /login` emite o token da sessão no cookie `XSRF-TOKEN` (legível por
+  JavaScript, ao contrário do cookie de sessão), e requisições não seguras para
+  `/login` e `/logout` precisam ecoá-lo no header `X-XSRF-TOKEN` ou
+  `X-CSRF-TOKEN`, ou respondem `419` (`csrf_token_mismatch`) sem executar o
+  handler. O login rotaciona o token, o logout limpa o cookie, métodos seguros
+  são isentos e `/api` fica fora da verificação.
+
 - Projetos Axum ganham login e logout por sessão: `POST /login` e `POST /logout`
   abrem e encerram uma sessão no servidor em Redis (tower-sessions, `REDIS_URL`) atrás
   de um cookie assinado e `HttpOnly`, com os mesmos erros de credencial e o mesmo

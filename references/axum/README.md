@@ -18,7 +18,13 @@ bearer tokens issued and revoked at `/api/tokens`, session login and logout at
 `/login` and `/logout` (server-side sessions in Redis through tower-sessions, a
 signed `HttpOnly` cookie, the same credential errors and five-failures lockout as
 token issuing, and the cookie authenticating as the same actor a bearer token
-does), the same statuses, error JSON with
+does), CSRF protection on those web routes, as in Laravel's web group — the safe
+`GET /login` issues the session's token in the `XSRF-TOKEN` cookie, readable by
+JavaScript unlike the session cookie, and unsafe requests must echo it in the
+`X-XSRF-TOKEN` or `X-CSRF-TOKEN` header or answer `419`
+(`csrf_token_mismatch`) without running the handler; signing in rotates the
+token, signing out clears the cookie, safe methods are exempt and `/api` stays
+outside the check — the same statuses, error JSON with
 stable codes, `422` field errors, pagination and correlation ids — with thin handlers in
 `src/http/handlers/api/<context>/<resource>/` units wired by `src/http/registry.rs`, and
 the composition root in `src/use_cases/`.
@@ -75,8 +81,9 @@ cargo test --workspace
 The database suites (port contracts, outbox, inbox, unit of work, console, queue,
 scheduler and the HTTP feature tests) run against a scratch PostgreSQL each test creates
 and drops through the migrations. Point `TEST_DATABASE_URL` at a database whose user may
-create databases beside it, and `TEST_REDIS_URL` at a Redis the queue and session suites may use, and
-they run for real; without them they print that they are skipping and pass:
+create databases beside it, and `TEST_REDIS_URL` at a Redis the queue, session
+and CSRF suites may use, and they run for real; without them they print that
+they are skipping and pass:
 
 ```shell
 TEST_DATABASE_URL=postgres://postgres@localhost/postgres \

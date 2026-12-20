@@ -142,7 +142,7 @@ fn manifest_tags(manifest: &Value, component: &str) -> Option<String> {
 }
 
 /// Walks a manifest chunk and its imports, gathering styles and chunk files
-/// once each, in the order the browser wants them.
+/// once each, sequenced as the browser wants them.
 fn collect(
     manifest: &Value,
     key: &str,

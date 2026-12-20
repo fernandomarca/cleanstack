@@ -4,7 +4,8 @@
 
 The Axum reference application cleanstack generates projects from, per
 [ADR 0008](../laravel-rust/docs/adr/0008-axum-framework.md). Phase 2 (API-only parity)
-holds: the
+holds, and phase 3's slices so far — session login, CSRF and the Inertia pages with
+their frontend — are in: the
 foundation from the phase 1 spike — configuration from `.env`, the database connection, a
 health endpoint at `/api/health`, and OpenAPI 3.1 with Swagger UI at `/docs` — now holds the
 core, `core/domain` and `core/application`, identical file for file to the Laravel for Rust
@@ -23,11 +24,27 @@ does), CSRF protection on those web routes, as in Laravel's web group — the sa
 JavaScript unlike the session cookie, and unsafe requests must echo it in the
 `X-XSRF-TOKEN` or `X-CSRF-TOKEN` header or answer `419`
 (`csrf_token_mismatch`) without running the handler; signing in rotates the
-token, signing out clears the cookie, safe methods are exempt and `/api` stays
-outside the check — the same statuses, error JSON with
+token, signing out clears the cookie and safe methods are exempt; on `/api` the
+check is Sanctum-style, so a mutation authenticated by the session cookie must echo
+the token too, while a bearer token is exempt — the same statuses, error JSON with
 stable codes, `422` field errors, pagination and correlation ids — with thin handlers in
 `src/http/handlers/api/<context>/<resource>/` units wired by `src/http/registry.rs`, and
-the composition root in `src/use_cases/`.
+the composition root in `src/use_cases/`. The pages are Inertia + React, at parity
+with the reference's: `Welcome` at `/`, `Auth/Login`, the `Users` screens (list,
+create, edit, delete) behind the session, and `Error` for a web `403`/`404`/`500`,
+rendered by an adapter of our own (`src/http/inertia.rs`, no young crate, as the ADR
+decides): a first visit answers HTML carrying the page object, an `X-Inertia` visit
+the page object as JSON, a stale asset version `409` with `X-Inertia-Location`,
+partial reloads honour `only`/`except`, web mutations redirect `303`, a web
+validation failure redirects back with an `errors` prop while `/api` keeps its
+`422`, and login/logout redirect for Inertia visits and keep answering JSON for the
+rest. The shared props are the reference's (`auth.user` with id/name/email/is_admin,
+the app `name`, the flashed `status`). The frontend (`resources/js`, React 19,
+TypeScript, Tailwind 4, Vite, the reference's versions) builds to `public/build`,
+which the Axum edge itself serves (`src/http/assets.rs`; the manifest's hash is the
+Inertia asset version), `npm run dev` runs the server, the queue and Vite with HMR
+beside them, and the `Dockerfile` builds the assets into the one image — no Node
+process in production. No SSR and no Echo/realtime yet: both are phase 4.
 
 One binary, several processes, with the reference's command names. With no subcommand it
 serves HTTP; `cargo run -- <command>` runs the console (`src/console/`, clap): `migrate`,
@@ -53,7 +70,8 @@ builds one image whose command picks the process. The generators write this shap
 `cleanstack g scaffold` and its siblings generate the shared core with SeaORM adapters, a
 migration in the `migration` crate and an `/api` unit per resource, and `cleanstack sync`
 rewrites the registries (outbox routing, `/api` routes and `API_ROUTES`, the migration
-list, the queue's consumer jobs) from the folders. Pages (`--inertia`) are phase 3, and
+list, the queue's consumer jobs) from the folders. Generating pages
+(`g scaffold --inertia`) is the next slice of phase 3 and still refuses clearly;
 delivery dispatches jobs instead of broadcasts.
 
 Two edge behaviors are worth knowing. Without `DATABASE_URL` (or with an unreachable
@@ -72,7 +90,8 @@ cargo run -- key:generate   # writes a fresh APP_KEY into .env
 docker compose up -d   # PostgreSQL and Redis
 cargo run -- migrate
 cargo run -- db:seed   # demo users, the admin test@example.com / password, and prices
-cargo run              # http://127.0.0.1:8000/api/health and /docs (APP_ENV=local)
+npm install && npm run build   # the frontend, served from public/build
+cargo run              # http://127.0.0.1:8000, /api/health and /docs (APP_ENV=local)
 cargo run -- queue:work      # in another terminal: the job worker
 cargo run -- schedule:work   # and the scheduler (relay every minute, prune daily)
 cargo test --workspace
@@ -81,8 +100,8 @@ cargo test --workspace
 The database suites (port contracts, outbox, inbox, unit of work, console, queue,
 scheduler and the HTTP feature tests) run against a scratch PostgreSQL each test creates
 and drops through the migrations. Point `TEST_DATABASE_URL` at a database whose user may
-create databases beside it, and `TEST_REDIS_URL` at a Redis the queue, session
-and CSRF suites may use, and they run for real; without them they print that
+create databases beside it, and `TEST_REDIS_URL` at a Redis the queue, session,
+CSRF and Inertia suites may use, and they run for real; without them they print that
 they are skipping and pass:
 
 ```shell
@@ -95,6 +114,9 @@ TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test --workspace
 `cleanstack new`: the foundation plus the `identity` core, its SeaORM infrastructure, its
 migrations, its HTTP edge (users, tokens, version, health, docs), its console, queue,
 scheduler and seeders, the container files, and the glossary and context map the
-generators keep in step, without the `sales` example. A full-stack Axum project starts
-from the same API foundation until phase 3 brings the pages; the `/api` generators work
-in both.
+generators keep in step, without the `sales` example. A full-stack Axum project also
+gets the frontend (`package.json`, `resources/`, the Vite and TypeScript config, the
+favicon); `--api` leaves those files out — and the frontend stage of the `Dockerfile`
+with them — keeping the same backend, pages' routes included, without a frontend to
+serve. The `/api` generators work in both; generating pages (`--inertia`) is the next
+slice and still refuses.

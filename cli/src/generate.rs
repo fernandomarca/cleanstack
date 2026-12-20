@@ -93,7 +93,7 @@ impl Stubs {
     }
 }
 
-/// The pages, Laravel for Rust only until phase 3 of ADR 0008 brings them to Axum.
+/// The generated pages, Laravel for Rust only until the next slice of phase 3 of ADR 0008 brings page generation to Axum.
 const WEB_UNIT: &str = include_str!("../templates/laravel-rust/web_unit.stub");
 const WEB_HANDLERS: &str = include_str!("../templates/laravel-rust/web_handlers.stub");
 const WEB_ROUTES: &str = include_str!("../templates/laravel-rust/web_routes.stub");
@@ -374,7 +374,7 @@ pub fn use_case(plan: &mut Plan, names: &Names, query: bool) -> Result<(), Strin
 /// test. The folder is `api/<context>/<resource>/`, or `api/<resource>/` when `flat`. Without
 /// `fields`, they are read from the aggregate's `Details` struct. With `inertia`, also its pages:
 /// a `web/` unit with the page handlers and routes, the React pages and their test (Laravel for
-/// Rust only, until phase 3 of ADR 0008; `actions` refuses it on Axum before anything is planned).
+/// Rust only, until the next slice of phase 3 of ADR 0008; `actions` refuses it on Axum before anything is planned).
 pub fn resource(
     plan: &mut Plan,
     names: &Names,

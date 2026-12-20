@@ -40,8 +40,9 @@ impl Framework {
         }
     }
 
-    /// Whether its pages exist yet: Inertia is phase 3 of ADR 0008 on Axum, and an
-    /// API-only project has none on either framework (ADR 0006).
+    /// Whether the generators write its pages yet: generating Inertia pages on Axum is
+    /// the next slice of phase 3 of ADR 0008, and an API-only project has none on
+    /// either framework (ADR 0006).
     #[cfg(feature = "mcp")]
     pub fn has_pages(self, root: &Path) -> bool {
         self == Self::LaravelRust && !is_api(root)

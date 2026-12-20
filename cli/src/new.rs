@@ -132,21 +132,36 @@ pub fn project(parent: &Path, name: &str, api: bool, framework: &str) -> Result<
     let enter = if here { String::new() } else { format!("cd {name}\n  ") };
     let version = if root.join(".git").exists() { "" } else { "git init\n  " };
     let next_steps = if framework == "axum" {
+        // A full-stack project starts with the Inertia pages and their frontend; an
+        // `--api` one keeps the same backend without the frontend files (ADR 0006).
+        let pages = if api {
+            "session login and logout, and no frontend"
+        } else {
+            "session login and logout, and the Inertia pages (Welcome, Login, Users) with their React frontend"
+        };
+        let frontend = if api {
+            String::new()
+        } else {
+            "npm install && npm run build   (the frontend the Axum edge serves from public/build;\n  \
+             npm run dev instead, for Vite with HMR beside the server and the queue)\n  "
+                .to_owned()
+        };
         format!(
             "Created `{name}` on Axum (ADR 0008): the `identity` context over HTTP — users, \
-             bearer tokens, OpenAPI at `/docs` while APP_ENV=local — on the same core a Laravel \
+             bearer tokens, OpenAPI at `/docs` while APP_ENV=local, {pages} — on the same core a Laravel \
              for Rust project gets.\n\n\
              Next steps:\n  \
              {enter}{version}\
              cp .env.example .env && cargo run -- key:generate && docker compose up -d\n  \
              cargo run -- migrate && cargo run -- db:seed\n  \
-             cargo run                  (http://127.0.0.1:8000/api/health and /docs)\n  \
+             {frontend}\
+             cargo run                  (http://127.0.0.1:8000, /api/health and /docs)\n  \
              cargo run -- queue:work    (in another terminal; schedule:work beside it)\n  \
              cargo run -- user:token test@example.com   (a token for the seeded admin)\n\n\
              Without `DATABASE_URL` the application still answers health and version; the \
              routes that need the database answer 503.\n\
              Grow it with `cleanstack g context <context>` and `cleanstack g scaffold <aggregate> -c <context>`; \
-             pages (`--inertia`) arrive in phase 3 of ADR 0008."
+             generating pages (`--inertia`) is the next slice of phase 3 of ADR 0008."
         )
     } else if api {
         format!(

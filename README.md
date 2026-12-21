@@ -4,13 +4,14 @@
 
 Clean Architecture & DDD for Rust web frameworks: a CLI that creates projects and grows them one
 bounded context at a time, and the reference applications it learns from. It starts with
-[Laravel for Rust](https://laravel.com/rust/docs/0.x) by default, or on [Axum](https://docs.rs/axum) with `--framework axum` (ADR 0008: the same core and `/api` contract, SeaORM infrastructure, pages still to come); other frameworks (Actix) may follow.
+[Laravel for Rust](https://laravel.com/rust/docs/0.x) by default, or on [Axum](https://docs.rs/axum) with `--framework axum` (ADR 0008: the same core and `/api` contract, SeaORM infrastructure, session login, CSRF and Inertia pages; generating pages is the last slice of phase 3); other frameworks (Actix) may follow.
 
 cleanstack is not affiliated with or endorsed by Laravel.
 
 ```
 cli/                       the cleanstack CLI (crate and binary `cleanstack`)
 references/laravel-rust/   the reference application for Laravel for Rust, and the template of new projects
+references/axum/           the reference application for Axum (ADR 0008), likewise
 ```
 
 The domain and application layers of every reference never depend on a framework; only
@@ -144,11 +145,13 @@ describes the CLI.
 
 ```shell
 cd references/laravel-rust && cargo test --workspace      # the reference (needs PostgreSQL)
+cd references/axum && cargo test --workspace              # the Axum reference (PostgreSQL and Redis)
+cd references/axum && npm ci && npm run build             # its frontend, served from public/build
 cd cli && cargo test                                        # the CLI against fixtures
 cd cli && cargo test -- --ignored                           # end to end: new project and generators
 ```
 
-The CLI assembles the project template from `references/laravel-rust/` when it is built, so a
+The CLI assembles the project templates from the references when it is built, so a
 change to the reference and to the generators lands in the same commit, and the end-to-end tests
 check them together.
 

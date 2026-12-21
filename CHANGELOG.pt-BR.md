@@ -15,13 +15,33 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
 
 ### Adicionado
 
+- Projetos Axum ganham as páginas Inertia e seu frontend, em paridade com a referência
+  Laravel for Rust: `Welcome` em `/`, `Auth/Login`, as telas de `Users` atrás da sessão
+  e `Error` para um `403`/`404`/`500` web, renderizadas por um adaptador Inertia no
+  próprio projeto (`src/http/inertia.rs`) — primeira visita como HTML com o page object
+  embutido, visitas `X-Inertia` como JSON, `409` com `X-Inertia-Location` numa versão
+  de assets desatualizada, partial reloads (`only`/`except`), `303` depois de mutações
+  web, erros de validação web de volta como prop `errors` enquanto a `/api` mantém seu
+  `422`, e as shared props da referência (`auth.user`, `name`, `status`). Login e
+  logout redirecionam para visitas Inertia e continuam respondendo JSON para o resto.
+  O frontend React + TypeScript + Tailwind (`resources/js`, Vite) constrói para
+  `public/build`, servido pela própria borda Axum com o hash do manifest como versão
+  de assets; o `npm run dev` roda o servidor, a fila e o Vite com HMR, e o
+  `Dockerfile` constrói os assets dentro da imagem única, sem processo Node em
+  produção (sem SSR nem realtime ainda). O CSRF agora também protege a `/api` no estilo
+  Sanctum: uma mutação autenticada pelo cookie de sessão precisa ecoar o token, um
+  token bearer é isento. O `cleanstack new --framework axum` escreve o frontend em
+  projetos full-stack; o `--api` deixa os arquivos do frontend (e o estágio de frontend
+  do Dockerfile) de fora, mantendo o mesmo backend. Gerar páginas
+  (`g scaffold --inertia`) é a próxima fatia e ainda recusa no Axum.
+
 - Projetos Axum ganham proteção CSRF nas rotas web, como no grupo web do Laravel:
   o `GET /login` emite o token da sessão no cookie `XSRF-TOKEN` (legível por
   JavaScript, ao contrário do cookie de sessão), e requisições não seguras para
   `/login` e `/logout` precisam ecoá-lo no header `X-XSRF-TOKEN` ou
   `X-CSRF-TOKEN`, ou respondem `419` (`csrf_token_mismatch`) sem executar o
-  handler. O login rotaciona o token, o logout limpa o cookie, métodos seguros
-  são isentos e `/api` fica fora da verificação.
+  handler. O login rotaciona o token, o logout limpa o cookie e métodos seguros
+  são isentos.
 
 - Projetos Axum ganham login e logout por sessão: `POST /login` e `POST /logout`
   abrem e encerram uma sessão no servidor em Redis (tower-sessions, `REDIS_URL`) atrás
@@ -62,9 +82,9 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
   as versões em inglês) em dia, e o `cleanstack sync` reescreve os registries a partir
   das pastas — roteamento do outbox, os consumers de cada contexto, os jobs de consumer
   da fila, a lista de migrations, e o registry HTTP com `API_ROUTES` e o merge do
-  OpenAPI. As páginas (`--inertia`) chegam na fase 3 da ADR 0008 e são recusadas com uma
-  mensagem dizendo isso; um projeto Axum full-stack parte da mesma fundação só-API, e os
-  geradores `/api` funcionam nele. O `describe_project` (MCP) informa o `framework` e as
+  OpenAPI. Gerar páginas (`--inertia`) é a última fatia da fase 3 da ADR 0008 e é
+  recusado com uma mensagem dizendo isso; os geradores `/api` funcionam em projetos
+  Axum full-stack e `--api`. O `describe_project` (MCP) informa o `framework` e as
   `capabilities` do projeto. Sem a flag, os projetos continuam em Laravel for Rust, sem
   mudança.
 

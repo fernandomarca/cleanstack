@@ -10,7 +10,7 @@ pub struct Version {
 
 /// The Axum release this edge is built on; bump it with the `axum` requirement in
 /// `Cargo.toml`, the way the reference reports its framework's version.
-const AXUM_VERSION: &str = "0.8.9";
+pub const AXUM_VERSION: &str = "0.8.9";
 
 /// Show the framework version
 #[utoipa::path(get, path = "/api/version", operation_id = "version.show", tag = "meta", responses((status = 200, body = Version)))]

@@ -1084,7 +1084,7 @@ fn an_axum_aggregate_may_keep_its_events_out_of_the_outbox_and_joins_an_existing
 }
 
 #[test]
-fn axum_pages_are_refused_until_phase_3_but_the_api_generates_in_a_full_stack_project() {
+fn axum_page_generation_is_refused_until_the_next_slice_of_phase_3_but_the_api_generates_in_a_full_stack_project() {
     for stack in ["api", "full"] {
         let project = axum_project(stack);
         let root = project.path();

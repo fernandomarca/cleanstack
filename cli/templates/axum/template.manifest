@@ -7,9 +7,14 @@
 # console, the queue, the scheduler, the seeders and the container files follow the same
 # rule — the shared files carry the example's lines between skip markers, and the
 # registries list only the `identity` foundation (`cleanstack new` rewrites them with
-# `sync` from the folders, as every generator run does). There is no [web] section yet:
-# the full stack (Inertia) is phase 3, so `--api` and full-stack Axum projects start
-# from the same API-only foundation, and the `/api` generators work in both.
+# `sync` from the folders, as every generator run does). [web] lists the frontend
+# (ADR 0006, phase 3 of ADR 0008): `cleanstack new --api` leaves those files out, and
+# the `cleanstack:web` blocks in the Dockerfile go with them, so an `--api` project
+# builds its image without Node. The pages' backend — the Inertia adapter, the asset
+# serving, the web handlers, sessions and CSRF — is in [include] either way, as the
+# session and CSRF slices shipped it, so `--api` keeps the same backend and only the
+# frontend files stay out. Generating pages (`g scaffold --inertia`) is the next
+# slice: it still refuses on Axum, and the `/api` generators work in both stacks.
 # `cli/templates/axum/project/` adds the files written for new projects (the READMEs,
 # the glossary and the context map the generators keep in step).
 
@@ -73,9 +78,11 @@ src/routes/docs.rs
 src/routes/web.rs
 src/http/mod.rs
 src/http/actor.rs
+src/http/assets.rs
 src/http/csrf.rs
 src/http/errors.rs
 src/http/guards.rs
+src/http/inertia.rs
 src/http/openapi.rs
 src/http/pagination.rs
 src/http/registry.rs
@@ -85,6 +92,8 @@ src/http/middleware
 src/http/handlers/mod.rs
 src/http/handlers/health.rs
 src/http/handlers/sessions.rs
+src/http/handlers/users.rs
+src/http/handlers/welcome.rs
 src/http/handlers/api/mod.rs
 src/http/handlers/api/identity
 src/http/handlers/api/tokens.rs
@@ -98,6 +107,7 @@ tests/contracts.rs
 tests/core_identity.rs
 tests/csrf.rs
 tests/health.rs
+tests/inertia.rs
 tests/openapi.rs
 tests/outbox.rs
 tests/queue.rs
@@ -105,6 +115,14 @@ tests/scheduler.rs
 tests/sessions.rs
 tests/support
 tests/welcome_email.rs
+
+[web]
+package.json
+package-lock.json
+public/favicon.ico
+resources
+tsconfig.json
+vite.config.ts
 
 [forbid]
 # The example context's vocabulary, matched as whole words in code files.

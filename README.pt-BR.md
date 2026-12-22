@@ -6,7 +6,7 @@ Clean Architecture e DDD para frameworks web em Rust: uma CLI que cria projetos 
 bounded context por vez, e as aplicações de referência de onde ela aprende. Começa pelo
 [Laravel for Rust](https://laravel.com/rust/docs/0.x) por padrão, ou em
 [Axum](https://docs.rs/axum) com `--framework axum` (ADR 0008: o mesmo núcleo e contrato
-`/api`, infraestrutura SeaORM, páginas ainda por vir); outros frameworks (Actix) podem
+`/api`, infraestrutura SeaORM, login por sessão, CSRF e páginas Inertia; gerar páginas é a última fatia da fase 3); outros frameworks (Actix) podem
 vir depois.
 
 O cleanstack não é afiliado à Laravel nem endossado por ela.
@@ -14,6 +14,7 @@ O cleanstack não é afiliado à Laravel nem endossado por ela.
 ```
 cli/                       a CLI cleanstack (crate e binário `cleanstack`)
 references/laravel-rust/   a aplicação de referência para o Laravel for Rust, e o template dos projetos novos
+references/axum/           a aplicação de referência para Axum (ADR 0008), idem
 ```
 
 As camadas de domínio e de aplicação de toda referência nunca dependem de um framework; só a
@@ -148,11 +149,13 @@ O [README](references/laravel-rust/README.pt-BR.md) da referência explica a arq
 
 ```shell
 cd references/laravel-rust && cargo test --workspace      # a referência (precisa de PostgreSQL)
+cd references/axum && cargo test --workspace              # a referência Axum (PostgreSQL e Redis)
+cd references/axum && npm ci && npm run build             # o frontend dela, servido de public/build
 cd cli && cargo test                                        # a CLI contra fixtures
 cd cli && cargo test -- --ignored                           # ponta a ponta: projeto novo e geradores
 ```
 
-A CLI monta o template dos projetos a partir de `references/laravel-rust/` quando é compilada,
+A CLI monta os templates dos projetos a partir das referências quando é compilada,
 então uma mudança na referência e nos geradores entra no mesmo commit, e os testes de ponta a ponta
 conferem os dois juntos.
 

@@ -1,174 +1,200 @@
 name: CI
 
 on:
-    push:
-        branches: [main]
-    pull_request:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
-    contents: read
+  contents: read
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-    CARGO_TERM_COLOR: always
-    CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 jobs:
-    laravel-rust:
-        name: Reference (Laravel Rust)
-        runs-on: ubuntu-latest
-        defaults:
-            run:
-                working-directory: references/laravel-rust
-        services:
-            postgres:
-                image: postgres:18-alpine
-                env:
-                    POSTGRES_PASSWORD: password
-                    POSTGRES_DB: laravel
-                ports:
-                    - 5432:5432
-                options: >-
-                    --health-cmd "pg_isready -U postgres"
-                    --health-interval 5s
-                    --health-timeout 5s
-                    --health-retries 10
+  laravel-rust:
+    name: Reference (Laravel Rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: references/laravel-rust
+    services:
+      postgres:
+        image: postgres:18-alpine
         env:
-            # Override .cargo/config.toml's shared local build-dir for rust-cache...
-            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
-        steps:
-            - uses: actions/checkout@v7
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: laravel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Override .cargo/config.toml's shared local build-dir for rust-cache...
+      CARGO_BUILD_BUILD_DIR: "{workspace-root}/target"
+      DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+    steps:
+      - uses: actions/checkout@v7
 
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  components: rustfmt, clippy
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
-            - name: Check formatting
-              run: cargo fmt --all --check
+      - name: Check formatting
+        run: cargo fmt --all --check
 
-            - uses: Swatinem/rust-cache@v2
-              with:
-                  workspaces: references/laravel-rust
-                  cache-on-failure: true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: references/laravel-rust
+          cache-on-failure: true
 
-            - name: Lint
-              run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
-            - name: Test the core (no database)
-              run: cargo test -p domain -p application
+      - name: Test the core (no database)
+        run: cargo test -p domain -p application
 
-            - name: Test everything
-              run: cargo test --workspace
+      - name: Test everything
+        run: cargo test --workspace
 
-    axum:
-        name: Reference (Axum)
-        runs-on: ubuntu-latest
-        defaults:
-            run:
-                working-directory: references/axum
-        steps:
-            - uses: actions/checkout@v7
+  axum:
+    name: Reference (Axum)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: references/axum
+    steps:
+      - uses: actions/checkout@v7
 
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  components: rustfmt, clippy
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
-            - name: Check formatting
-              run: cargo fmt --all --check
+      - name: Check formatting
+        run: cargo fmt --all --check
 
-            - uses: Swatinem/rust-cache@v2
-              with:
-                  workspaces: references/axum
-                  cache-on-failure: true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: references/axum
+          cache-on-failure: true
 
-            - name: Lint
-              run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
-            # Includes the identical-core check against references/laravel-rust (ADR 0008).
-            - name: Test everything
-              run: cargo test --workspace
+      # Includes the identical-core check against references/laravel-rust (ADR 0008).
+      - name: Test everything
+        run: cargo test --workspace
 
-    laravel-rust-frontend:
-        name: Reference frontend (Laravel Rust)
-        runs-on: ubuntu-latest
-        defaults:
-            run:
-                working-directory: references/laravel-rust
-        steps:
-            - uses: actions/checkout@v7
+  laravel-rust-frontend:
+    name: Reference frontend (Laravel Rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: references/laravel-rust
+    steps:
+      - uses: actions/checkout@v7
 
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: 24
-                  cache: npm
-                  cache-dependency-path: references/laravel-rust/package-lock.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: references/laravel-rust/package-lock.json
 
-            - name: Install dependencies
-              run: npm ci
+      - name: Install dependencies
+        run: npm ci
 
-            - name: Typecheck
-              run: npm run types:check
+      - name: Typecheck
+        run: npm run types:check
 
-            - name: Lint and format
-              run: npm run check
+      - name: Lint and format
+        run: npm run check
 
-            - name: Build assets
-              run: npm run build
+      - name: Build assets
+        run: npm run build
 
-    cli:
-        name: CLI
-        runs-on: ubuntu-latest
-        defaults:
-            run:
-                working-directory: cli
-        services:
-            postgres:
-                image: postgres:18-alpine
-                env:
-                    POSTGRES_PASSWORD: password
-                    POSTGRES_DB: laravel
-                ports:
-                    - 5432:5432
-                options: >-
-                    --health-cmd "pg_isready -U postgres"
-                    --health-interval 5s
-                    --health-timeout 5s
-                    --health-retries 10
+  axum-frontend:
+    name: Reference frontend (Axum)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: references/axum
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: references/axum/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run types:check
+
+      - name: Lint and format
+        run: npm run check
+
+      - name: Build assets
+        run: npm run build
+  cli:
+    name: CLI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    services:
+      postgres:
+        image: postgres:18-alpine
         env:
-            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
-        steps:
-            - uses: actions/checkout@v7
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: laravel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CARGO_BUILD_BUILD_DIR: "{workspace-root}/target"
+      DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+    steps:
+      - uses: actions/checkout@v7
 
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  components: rustfmt, clippy
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
-            - name: Check formatting
-              run: cargo fmt --check
+      - name: Check formatting
+        run: cargo fmt --check
 
-            - uses: Swatinem/rust-cache@v2
-              with:
-                  workspaces: |
-                      cli
-                      references/laravel-rust
-                  cache-on-failure: true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            cli
+            references/laravel-rust
+          cache-on-failure: true
 
-            - name: Lint
-              run: cargo clippy --all-targets -- -D warnings
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
 
-            - name: Lint without the MCP server
-              run: cargo clippy --all-targets --no-default-features -- -D warnings
+      - name: Lint without the MCP server
+        run: cargo clippy --all-targets --no-default-features -- -D warnings
 
-            - name: Test
-              run: cargo test
+      - name: Test
+        run: cargo test
 
-            - name: End to end (new project and generators, against the reference)
-              run: cargo test -- --ignored
+      - name: End to end (new project and generators, against the reference)
+        run: cargo test -- --ignored
 
-            - name: Package for crates.io, and create projects with the packaged CLI
-              run: ./package.sh
+      - name: Package for crates.io, and create projects with the packaged CLI
+        run: ./package.sh

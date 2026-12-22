@@ -5,5 +5,5 @@ mod queue;
 
 pub use correlation::correlation_id;
 pub use cors::cors;
-pub use csrf::csrf;
+pub use csrf::{api_csrf, csrf};
 pub use queue::queue;

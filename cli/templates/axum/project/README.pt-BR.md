@@ -5,9 +5,14 @@
 Um projeto cleanstack em Axum, criado com `cleanstack new {{project}} --framework axum`
 ([ADR 0008](https://github.com/fernandomarca/cleanstack/blob/main/references/laravel-rust/docs/adr/0008-axum-framework.pt-BR.md)).
 Ele tem o contexto `identity` sobre HTTP — usuários em `/api/users`, tokens bearer
-emitidos e revogados em `/api/tokens`, `/api/version`, `/api/health` e OpenAPI 3.1 com
-Swagger UI em `/docs` enquanto `APP_ENV=local` — sobre o mesmo núcleo que um projeto
-Laravel for Rust recebe: `core/domain` e `core/application`, sua infraestrutura SeaORM em
+emitidos e revogados em `/api/tokens`, `/api/version`, `/api/health`, OpenAPI 3.1 com
+Swagger UI em `/docs` enquanto `APP_ENV=local`, login e logout por sessão em `/login` e
+`/logout` (sessões no servidor em Redis, CSRF nas rotas web e, no estilo Sanctum, nas
+mutações `/api` autenticadas por cookie; tokens bearer são isentos) e as páginas Inertia
+(`Welcome` em `/`, `Auth/Login`, as telas de `Users`, `Error`) com seu frontend React +
+TypeScript + Tailwind em `resources/js`, construído pelo Vite para `public/build` e
+servido pela própria borda Axum — sobre o mesmo núcleo que um projeto Laravel for Rust
+recebe: `core/domain` e `core/application`, sua infraestrutura SeaORM em
 `core/infrastructure` (a unit of work ambiente, o outbox transacional, o inbox
 idempotente), migrations em Rust na crate `migration` e a borda HTTP em `src/http/`, com a
 raiz de composição em `src/use_cases/`. Um binário roda todos os processos, com os nomes de
@@ -22,14 +27,18 @@ o projeto com os geradores — `cleanstack g context <contexto>`,
 núcleo que um projeto Laravel for Rust recebe, com adaptadores SeaORM, uma migration
 na crate `migration` e uma unidade `/api` por recurso; eles mantêm
 `docs/glossary.pt-BR.md` e `docs/context-map.pt-BR.md` (e as versões em inglês) em
-dia. As páginas (`--inertia`) chegam na fase 3 da ADR 0008.
+dia. Gerar páginas (`g scaffold --inertia`) é a próxima fatia da fase 3 da ADR 0008 e
+ainda recusa; as páginas acima são as da fundação. Um projeto criado com `--api` tem
+este mesmo backend sem os arquivos do frontend: sem `package.json`, `resources/` nem
+toolchain Node, e seu `Dockerfile` constrói sem o estágio de frontend.
 
 ```shell
 cp .env.example .env   # DATABASE_URL e REDIS_URL batem com o compose.yaml
 cargo run -- key:generate   # escreve um APP_KEY novo no .env
 docker compose up -d   # PostgreSQL e Redis
 cargo run -- migrate && cargo run -- db:seed
-cargo run              # http://127.0.0.1:8000/api/health e /docs
+npm install && npm run build   # só full-stack: o frontend, servido de public/build
+cargo run              # http://127.0.0.1:8000, /api/health e /docs (npm run dev para HMR do Vite)
 cargo run -- queue:work      # em outro terminal
 cargo run -- schedule:work   # e o scheduler
 cargo test --workspace
@@ -37,9 +46,10 @@ cargo test --workspace
 
 O admin semeado é `test@example.com` / `password`, só para desenvolvimento local; troque
 todas as credenciais de desenvolvimento (`compose.yaml`, usuários semeados) antes de
-publicar, e mantenha segredos fora do repositório. O `Dockerfile` constrói uma imagem cujo
-comando escolhe o processo: nenhum para o servidor web, `queue:work`, `schedule:work` e
-`migrate --force` uma vez por deploy.
+publicar, e mantenha segredos fora do repositório. O `Dockerfile` constrói uma imagem —
+assets do frontend incluídos, sem processo Node em produção — cujo comando escolhe o
+processo: nenhum para o servidor web, `queue:work`, `schedule:work` e `migrate --force`
+uma vez por deploy.
 
 Sem `DATABASE_URL`, a aplicação continua respondendo health e versão; as rotas que
 precisam do banco respondem `503` com o código `database_unavailable`, e uma fila
@@ -49,5 +59,6 @@ na memória deste processo: ele zera ao reiniciar e não é compartilhado entre 
 
 As suítes de banco rodam contra um PostgreSQL descartável que cada teste cria e apaga
 pelas migrations quando `TEST_DATABASE_URL` aponta para um banco cujo usuário pode criar
-bancos ao lado dele, e as suítes de fila contra um Redis quando `TEST_REDIS_URL` está
-definida; sem elas, imprimem que estão pulando e passam.
+bancos ao lado dele, e as suítes de fila, sessão, CSRF e Inertia contra um Redis quando
+`TEST_REDIS_URL` está definida; sem elas, imprimem que estão pulando e passam. O
+`npm run types:check` e o `npm run check` cobrem o frontend (projetos full-stack).

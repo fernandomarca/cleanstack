@@ -382,9 +382,31 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
         "docs/context-map.pt-BR.md",
         "core/infrastructure/src/queue/mod.rs",
         "migration/src/lib.rs",
+        // The pages and their frontend (phase 3): the adapter, the asset serving,
+        // the web handlers and their tests, and the frontend a full-stack project gets.
+        "src/http/inertia.rs",
+        "src/http/assets.rs",
+        "src/http/handlers/users.rs",
+        "src/http/handlers/welcome.rs",
+        "tests/inertia.rs",
+        "package.json",
+        "package-lock.json",
+        "vite.config.ts",
+        "tsconfig.json",
+        "resources/js/app.tsx",
+        "resources/js/pages/Welcome.tsx",
+        "resources/js/pages/Auth/Login.tsx",
+        "resources/js/pages/Users/Index.tsx",
+        "resources/js/pages/Error.tsx",
+        "public/favicon.ico",
     ] {
         assert!(root.join(kept).is_file(), "{kept} is part of the Axum foundation");
     }
+    assert!(read("Dockerfile").contains("node:"), "the image builds the frontend");
+    assert!(
+        !read("Dockerfile").contains("cleanstack:web"),
+        "the web markers are stripped"
+    );
     assert!(read("Cargo.toml").contains("name = \"demo-axum\""));
     assert!(read("Cargo.toml").contains("axum = \"0.8\""));
     assert!(read("cleanstack.toml").contains("framework = \"axum\""));
@@ -403,8 +425,57 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
     assert!(read("docs/glossary.md").contains("## Billing context"));
     assert!(read("docs/context-map.md").contains("`billing.invoice_created`"));
 
-    // Pages are phase 3, refused clearly.
+    // Generating pages is the next slice of phase 3, refused clearly.
     let output = cleanstack(&root, &["g", "scaffold", "parcel", "-c", "shipping", "--inertia"]);
     assert!(!output.status.success());
     assert!(stderr(&output).contains("phase 3 of ADR 0008"), "{}", stderr(&output));
+}
+
+#[test]
+fn an_axum_api_project_leaves_the_frontend_out_and_keeps_the_backend() {
+    let (_parent, root) = new_project_with("demo-axum-api", &["--framework", "axum", "--api"]);
+    let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
+
+    for left_out in [
+        "package.json",
+        "package-lock.json",
+        "vite.config.ts",
+        "tsconfig.json",
+        "resources",
+        "public",
+    ] {
+        assert!(!root.join(left_out).exists(), "{left_out} is frontend-only");
+    }
+    // The backend is the full-stack one, pages' routes included, as the session and
+    // CSRF slices shipped it: only the frontend files stay out.
+    for kept in [
+        "src/http/inertia.rs",
+        "src/http/assets.rs",
+        "src/http/handlers/sessions.rs",
+        "src/http/handlers/users.rs",
+        "src/http/handlers/welcome.rs",
+        "src/routes/web.rs",
+        "tests/inertia.rs",
+        "tests/csrf.rs",
+        "tests/sessions.rs",
+    ] {
+        assert!(root.join(kept).is_file(), "{kept} is part of the Axum backend");
+    }
+    assert!(read("cleanstack.toml").contains("stack = \"api\"\n"));
+    let dockerfile = read("Dockerfile");
+    assert!(
+        !dockerfile.contains("node:"),
+        "the image builds without Node: {dockerfile}"
+    );
+    assert!(!dockerfile.contains("cleanstack:web"), "the web markers are stripped");
+    for file in files(&root) {
+        let Ok(text) = fs::read_to_string(&file) else { continue };
+        assert!(
+            !text
+                .lines()
+                .any(|line| line.contains("cleanstack:web:") && !line.contains("`cleanstack:web:")),
+            "{} keeps a web marker",
+            file.display()
+        );
+    }
 }

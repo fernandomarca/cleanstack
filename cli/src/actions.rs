@@ -175,7 +175,7 @@ pub struct ScaffoldArgs {
     #[cfg_attr(feature = "mcp", serde(default))]
     pub flat: bool,
     /// Also its pages: Inertia + React screens to list, create, edit and delete, at `/<resource>`
-    /// (Laravel for Rust full-stack projects; Axum pages arrive in phase 3 of ADR 0008).
+    /// (Laravel for Rust full-stack projects; generating Axum pages is the next slice of phase 3 of ADR 0008).
     #[arg(long)]
     #[cfg_attr(feature = "mcp", serde(default))]
     pub inertia: bool,
@@ -202,7 +202,7 @@ pub struct ResourceArgs {
     #[cfg_attr(feature = "mcp", serde(default))]
     pub flat: bool,
     /// Also its pages: Inertia + React screens to list, create, edit and delete, at `/<resource>`
-    /// (Laravel for Rust full-stack projects; Axum pages arrive in phase 3 of ADR 0008).
+    /// (Laravel for Rust full-stack projects; generating Axum pages is the next slice of phase 3 of ADR 0008).
     #[arg(long)]
     #[cfg_attr(feature = "mcp", serde(default))]
     pub inertia: bool,
@@ -215,8 +215,9 @@ fn first_version() -> u32 {
 
 /// Runs a generator, or none for `cleanstack sync`, then rewrites the registries. The
 /// project's framework (ADR 0008) chooses the stubs and registries; the commands are the
-/// same on both, except pages (`--inertia`), which Axum gets in phase 3 — an Axum
-/// full-stack project therefore grows its `/api` exactly like an Axum `--api` one for now.
+/// same on both, except generating pages (`--inertia`), which Axum gets in the next
+/// slice of phase 3 — an Axum full-stack project therefore grows its `/api` exactly
+/// like an Axum `--api` one for now, beside the pages it starts with.
 pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outcome, String> {
     if let Some(framework) = layout::framework(&root)
         && !layout::FRAMEWORKS.contains(&framework.as_str())
@@ -240,7 +241,7 @@ pub fn run(what: Option<Generate>, root: PathBuf, dry_run: bool) -> Result<Outco
     );
     if wants_pages && framework == Framework::Axum {
         return Err(
-            "this is an Axum project: its pages (sessions, CSRF, Inertia) arrive in phase 3 of ADR 0008, \
+            "this is an Axum project: generating pages (`--inertia`) is the next slice of phase 3 of ADR 0008, \
              so `--inertia` has nothing to generate yet; leave it out and the `/api` resource is generated"
                 .to_owned(),
         );

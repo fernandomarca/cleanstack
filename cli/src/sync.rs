@@ -631,7 +631,7 @@ fn axum_migration_registry(plan: &mut Plan) {
          //! named and sequenced like the Laravel for Rust reference's `database/migrations/`, so the\n\
          //! two references grow the same schema. The framework tables that reference carries for its\n\
          //! cache, its queue and its sessions have no counterpart here (ADR 0008): the queue lives\n\
-         //! in Redis, and the sessions bring their own store in phase 3.\n\
+         //! in Redis, and so do a full-stack project's sessions (tower-sessions).\n\
          //!\n\
          //! The console's `migrate` and `migrate:rollback` commands call the migrator through\n\
          //! `migrate` and `rollback` below, which is also how the test suites build their scratch\n\

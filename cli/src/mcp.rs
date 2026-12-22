@@ -91,11 +91,11 @@ struct NewProject {
     /// The project's name, such as `shop` or `shop-api`; also its directory. `.` creates it in
     /// `parent` itself, when empty, with that directory's name.
     name: String,
-    /// Only an API: no frontend toolchain (and, on Laravel for Rust, no pages or session login).
+    /// Only an API: no pages, session login or frontend toolchain, on either framework (ADR 0006).
     #[serde(default)]
     api: bool,
     /// The framework to build on: `laravel-rust` (the default) or `axum` (ADR 0008; the
-    /// same core and `/api` generators, and Inertia pages; generating pages is the next slice).
+    /// same core and generators, session login and Inertia pages included).
     #[serde(default = "laravel_rust")]
     framework: String,
     /// Where to create the project's directory; the client's project directory by default.

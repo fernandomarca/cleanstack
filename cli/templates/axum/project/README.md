@@ -26,10 +26,14 @@ welcome email through lettre or the log driver, the audit listeners) and `schedu
 — which write the same core a Laravel for Rust project gets, with SeaORM adapters, a
 migration in the `migration` crate and an `/api` unit per resource; they keep
 `docs/glossary.md` and `docs/context-map.md` (and their Portuguese versions) in step.
-Generating pages (`g scaffold --inertia`) is the next slice of phase 3 of ADR 0008 and
-still refuses; the pages above are the foundation's. A project created with `--api`
-holds this same backend without the frontend files: no `package.json`, `resources/` or
-Node toolchain, and its `Dockerfile` builds without the frontend stage.
+Generating pages works too: `cleanstack g scaffold <aggregate> -c <context> --inertia`
+(and `g resource --inertia`) also writes a `web/` unit with the page handlers and
+routes, the React pages (Index, Create, Edit) and their test, and `cleanstack sync`
+registers the unit in `web_routes`. A project created with `--api` is strictly
+API-only instead: none of the web half above — no pages, session login, CSRF or
+Inertia, no `package.json`, `resources/` or Node toolchain, `POST /login` answering
+`404`, its `Dockerfile` building without the frontend stage — and `--inertia` is
+refused there.
 
 ```shell
 cp .env.example .env   # DATABASE_URL and REDIS_URL match compose.yaml

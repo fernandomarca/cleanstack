@@ -141,6 +141,13 @@ pub fn project(parent: &Path, name: &str, api: bool, framework: &str) -> Result<
         };
         // Only a full-stack project signs a session cookie, so only it generates a key.
         let key = if api { "" } else { " && cargo run -- key:generate" };
+        let grow = if api {
+            "Grow it with `cleanstack g context <context>` and `cleanstack g scaffold \
+             <aggregate> -c <context>`; generating pages (`--inertia`) needs a full-stack project."
+        } else {
+            "Grow it with `cleanstack g context <context>` and `cleanstack g scaffold \
+             <aggregate> -c <context> --inertia` for its pages too."
+        };
         let frontend = if api {
             String::new()
         } else {
@@ -162,8 +169,7 @@ pub fn project(parent: &Path, name: &str, api: bool, framework: &str) -> Result<
              cargo run -- user:token test@example.com   (a token for the seeded admin)\n\n\
              Without `DATABASE_URL` the application still answers health and version; the \
              routes that need the database answer 503.\n\
-             Grow it with `cleanstack g context <context>` and `cleanstack g scaffold <aggregate> -c <context>`; \
-             generating pages (`--inertia`) is the next slice of phase 3 of ADR 0008."
+             {grow}"
         )
     } else if api {
         format!(

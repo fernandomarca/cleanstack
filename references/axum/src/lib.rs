@@ -1,8 +1,8 @@
 //! The Axum edge (ADR 0008): configuration, the database connection, and the HTTP API
 //! over the core — `core/domain` and `core/application`, identical to the Laravel for
 //! Rust reference's, with their SeaORM adapters in `core/infrastructure`. Handlers are
-//! thin: an `Authenticated` extractor resolves the bearer token or the session
-//! cookie to an `Actor`,
+//! thin: an `Authenticated` extractor resolves the bearer token — or, in a
+//! full-stack project, the session cookie — to an `Actor`,
 //! `Validated` checks the input, a use case from the composition root
 //! (`src/use_cases/`) decides, and its output is serialized. The contract — routes,
 //! statuses, error JSON, pagination, correlation id, OpenAPI at `/docs` — matches the
@@ -126,12 +126,13 @@ impl AppState {
     }
 }
 
-/// The whole HTTP edge: `/api`, the web routes (the Inertia pages and the
-/// session routes), the frontend build under `/build` and the favicon (see
-/// `http::assets`), the documentation at `/docs` on a developer's machine,
-/// sessions in Redis (from
-/// `config.redis_url`), correlation ids and CORS around all of it, and the
-/// `Error` page for the web routes that do not exist (JSON under `/api`).
+/// The whole HTTP edge: `/api`, the documentation at `/docs` on a developer's
+/// machine, correlation ids and CORS around all of it — and, in a full-stack
+/// project, the web routes (the Inertia pages and the session routes), the
+/// frontend build under `/build` and the favicon (see `http::assets`), sessions
+/// in Redis (from `config.redis_url`) and the `Error` page for the web routes
+/// that do not exist (JSON under `/api`). An API-only project serves none of the
+/// web half (ADR 0006).
 pub fn router(state: AppState) -> Router {
     let docs = state.config.is_local();
     // cleanstack:web:start

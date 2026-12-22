@@ -37,7 +37,8 @@ pub struct Config {
     /// routes that need the database answer `503` while it is absent, and the console
     /// commands that need it say so and exit nonzero.
     pub database_url: Option<String>,
-    /// Where Redis lives (`REDIS_URL`): the queue's backend and the session store.
+    /// Where Redis lives (`REDIS_URL`): the queue's backend and, in a full-stack
+    /// project, the session store.
     pub redis_url: String,
     /// Which queue backend dispatches go to (`QUEUE_CONNECTION`): `redis`, or
     /// `memory` for tests and single-process development.

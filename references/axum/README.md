@@ -4,9 +4,9 @@
 
 The Axum reference application cleanstack generates projects from, per
 [ADR 0008](../laravel-rust/docs/adr/0008-axum-framework.md). Phase 2 (API-only parity)
-holds, and phase 3's slices so far — session login, CSRF and the Inertia pages with
-their frontend — are in: the
-foundation from the phase 1 spike — configuration from `.env`, the database connection, a
+holds, and phase 3 — session login, CSRF, the Inertia pages with their frontend
+and their generators — is in: the foundation from the phase 1 spike — configuration
+from `.env`, the database connection, a
 health endpoint at `/api/health`, and OpenAPI 3.1 with Swagger UI at `/docs` — now holds the
 core, `core/domain` and `core/application`, identical file for file to the Laravel for Rust
 reference's (a test keeps them so), with the `identity` context and the `sales` example
@@ -68,11 +68,13 @@ job → logs. The scheduler is a small loop of our own: `outbox:relay` every min
 the production image as web, worker, scheduler and a one-shot migrate); the `Dockerfile`
 builds one image whose command picks the process. The generators write this shape:
 `cleanstack g scaffold` and its siblings generate the shared core with SeaORM adapters, a
-migration in the `migration` crate and an `/api` unit per resource, and `cleanstack sync`
-rewrites the registries (outbox routing, `/api` routes and `API_ROUTES`, the migration
-list, the queue's consumer jobs) from the folders. Generating pages
-(`g scaffold --inertia`) is the next slice of phase 3 and still refuses clearly;
-delivery dispatches jobs instead of broadcasts.
+migration in the `migration` crate and an `/api` unit per resource — with `--inertia`,
+also a `web/` unit with the page handlers and routes, the React pages (Index, Create,
+Edit) and their test, at parity with the Laravel for Rust generators; the `users` unit
+above is generated that way — and `cleanstack sync` rewrites the registries (outbox
+routing, `/api` routes and `API_ROUTES`, the `web/` units in `web_routes`, the migration
+list, the queue's consumer jobs) from the folders. Delivery dispatches jobs instead of
+broadcasts.
 
 Two edge behaviors are worth knowing. Without `DATABASE_URL` (or with an unreachable
 database at startup) the application still answers `/api/health` and `/api/version`, and
@@ -115,8 +117,9 @@ TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test --workspace
 migrations, its HTTP edge (users, tokens, version, health, docs), its console, queue,
 scheduler and seeders, the container files, and the glossary and context map the
 generators keep in step, without the `sales` example. A full-stack Axum project also
-gets the frontend (`package.json`, `resources/`, the Vite and TypeScript config, the
-favicon); `--api` leaves those files out — and the frontend stage of the `Dockerfile`
-with them — keeping the same backend, pages' routes included, without a frontend to
-serve. The `/api` generators work in both; generating pages (`--inertia`) is the next
-slice and still refuses.
+gets the pages' backend and the frontend (`package.json`, `resources/`, the Vite and
+TypeScript config, the favicon); `--api` is strictly API-only, as a Laravel for Rust
+project is: no pages, no session login or CSRF, no Inertia or assets, no
+`tower-sessions`, no Node — the frontend stage of the `Dockerfile` goes with them and
+`POST /login` answers `404`. The `/api` generators work in both; generating pages
+(`--inertia`) works in a full-stack project and is refused in an `--api` one.

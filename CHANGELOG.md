@@ -15,6 +15,19 @@ To install a given version, add it, such as `--version 0.2.0`.
 
 ### Added
 
+- Axum projects reach full-stack parity with the Laravel for Rust reference: the page
+  generators work there too — `cleanstack g scaffold --inertia` and `g resource
+  --inertia` write a `web/` unit with the page handlers and routes, the React pages
+  (Index, Create, Edit, from the page stubs the two frameworks now share) and their
+  test, flat or with a context — and `cleanstack sync` registers `web/` units in the
+  HTTP registry's `web_routes`, which the reference's own `users` pages now go through.
+  At the same time `--api` becomes strict on Axum, as it already was on Laravel for
+  Rust: an API-only Axum project has no pages, no session login or CSRF, no Inertia or
+  assets, no `tower-sessions` and no Node, and `POST /login` answers `404`;
+  `--inertia` in an API-only project is refused on both frameworks. Full-stack Axum
+  projects are unchanged, and `describe_project` reports the `inertia` capability for
+  every full-stack project.
+
 - Axum projects gain the Inertia pages and their frontend, at parity with the Laravel
   for Rust reference: `Welcome` at `/`, `Auth/Login`, the `Users` screens behind the
   session, and `Error` for a web `403`/`404`/`500`, rendered by an Inertia adapter in
@@ -30,9 +43,8 @@ To install a given version, add it, such as `--version 0.2.0`.
   image, with no Node process in production (no SSR or realtime yet). CSRF now also
   guards `/api` Sanctum-style: a mutation authenticated by the session cookie must echo
   the token, a bearer token is exempt. `cleanstack new --framework axum` writes the
-  frontend into full-stack projects; `--api` leaves the frontend files (and the
-  Dockerfile's frontend stage) out, keeping the same backend. Generating pages
-  (`g scaffold --inertia`) is the next slice and still refuses on Axum.
+  pages and their frontend into full-stack projects; an `--api` project gets none of
+  the web half (see the parity entry above).
 
 - Axum projects gain CSRF protection on the web routes, as in Laravel's web group:
   `GET /login` issues the session's token in the `XSRF-TOKEN` cookie (readable by
@@ -77,9 +89,9 @@ To install a given version, add it, such as `--version 0.2.0`.
   keeping `docs/glossary.md` and `docs/context-map.md` (and their Portuguese versions) in
   step, and `cleanstack sync` rewrites the registries from the folders — outbox routing,
   each context's consumers, the queue's consumer jobs, the migration list, and the HTTP
-  registry with `API_ROUTES` and the OpenAPI merge. Generating pages (`--inertia`) is
-  the last slice of phase 3 of ADR 0008 and is refused with a message saying so; the
-  `/api` generators work in full-stack and `--api` Axum projects alike. `describe_project`
+  registry with `API_ROUTES` and the OpenAPI merge. Generating pages (`--inertia`)
+  works in full-stack Axum projects and is refused in `--api` ones, and the `/api`
+  generators work in both alike (see the parity entry above). `describe_project`
   (MCP) reports the project's `framework` and `capabilities`. Without the flag, projects
   stay on Laravel for Rust, unchanged.
 

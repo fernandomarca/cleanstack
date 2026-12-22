@@ -1,6 +1,7 @@
 //! Credential authentication guards: how an API token is stored (its SHA-256 hash,
 //! never the token itself) and how repeated credential failures lock the endpoints
-//! that check credentials — token issuing and session login, each with its own count.
+//! that check credentials — token issuing and, in a full-stack project, session
+//! login, each with its own count.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -23,13 +24,14 @@ impl ApiTokens {
 const MAX_FAILURES: usize = 5;
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// The lockout behind a credential endpoint (`POST /api/tokens`, `POST /login`):
+/// The lockout behind a credential endpoint (`POST /api/tokens`, and `POST /login`
+/// in a full-stack project):
 /// five failed attempts per email and IP lock it for a minute, and a success clears
 /// the count. Each endpoint holds its own, as the reference keys its limiters apart,
 /// so failing at one never locks the other.
 ///
 /// The reference keeps this count in its cache (Redis or the database). Here the
-/// count lives in this process's memory, beside the sessions' Redis store: it
+/// count lives in this process's memory: it
 /// resets on restart and is not shared between replicas, which makes it a brake on
 /// guessing rather than a guarantee. The three operations mirror the reference's rate
 /// limiter (`check`, `hit`, `clear`) so a shared store can replace the map behind them

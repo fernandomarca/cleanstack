@@ -1,7 +1,7 @@
 //! The `users` table, mirroring the Laravel for Rust reference's first migration. Its
-//! `sessions` table stays out: sessions arrive with the full stack in phase 3 of ADR 0008,
-//! on a store of their own, and the framework's cache and jobs tables have no counterpart
-//! here at all.
+//! `sessions` table stays out: a full-stack project's sessions live in Redis
+//! (tower-sessions), on a store of their own, and the framework's cache and jobs tables
+//! have no counterpart here at all.
 
 use sea_orm_migration::{prelude::*, schema::*};
 

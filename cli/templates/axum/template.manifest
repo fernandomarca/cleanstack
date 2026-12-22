@@ -7,8 +7,8 @@
 # console, the queue, the scheduler, the seeders and the container files follow the same
 # rule — the shared files carry the example's lines between skip markers, and the
 # registries list only the `identity` foundation (`cleanstack new` rewrites them with
-# `sync` from the folders, as every generator run does). [web] lists the web
-# (ADR 0006, phase 3 of ADR 0008): `cleanstack new --api` leaves those files out, and
+# `sync` from the folders, as every generator run does). [web] lists what only
+# full-stack projects get (ADR 0006): `cleanstack new --api` leaves those files out, and
 # the `cleanstack:web` blocks in the shared files go with them — the Dockerfile's Node
 # stage, the web mounting in `src/lib.rs`, the session resolution in
 # `http/actor.rs`, the Sanctum CSRF layer on `/api`, `key:generate`, `APP_KEY` and

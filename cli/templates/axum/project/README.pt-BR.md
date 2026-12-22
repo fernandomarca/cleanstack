@@ -27,10 +27,14 @@ o projeto com os geradores — `cleanstack g context <contexto>`,
 núcleo que um projeto Laravel for Rust recebe, com adaptadores SeaORM, uma migration
 na crate `migration` e uma unidade `/api` por recurso; eles mantêm
 `docs/glossary.pt-BR.md` e `docs/context-map.pt-BR.md` (e as versões em inglês) em
-dia. Gerar páginas (`g scaffold --inertia`) é a próxima fatia da fase 3 da ADR 0008 e
-ainda recusa; as páginas acima são as da fundação. Um projeto criado com `--api` tem
-este mesmo backend sem os arquivos do frontend: sem `package.json`, `resources/` nem
-toolchain Node, e seu `Dockerfile` constrói sem o estágio de frontend.
+dia. Gerar páginas também funciona: o `cleanstack g scaffold <agregado> -c <contexto>
+--inertia` (e o `g resource --inertia`) também escreve uma unidade `web/` com os
+handlers e rotas das páginas, as páginas React (Index, Create, Edit) e o teste delas, e
+o `cleanstack sync` registra a unidade no `web_routes`. Um projeto criado com `--api`,
+em vez disso, é estritamente só-API: nada da metade web acima — sem páginas, login por
+sessão, CSRF nem Inertia, sem `package.json`, `resources/` nem toolchain Node, o
+`POST /login` respondendo `404`, o `Dockerfile` construindo sem o estágio de frontend —
+e o `--inertia` é recusado nele.
 
 ```shell
 cp .env.example .env   # DATABASE_URL e REDIS_URL batem com o compose.yaml

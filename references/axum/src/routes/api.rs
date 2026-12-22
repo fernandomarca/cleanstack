@@ -13,10 +13,11 @@ use crate::http::registry;
 
 /// The `/api` group: the edge's own routes (health, version, tokens), then every
 /// unit's routes from the registry. Issuing a token is the one unauthenticated write;
-/// the unit handlers and token revocation require a bearer token or the session
-/// cookie, and a mutation the cookie authenticates must echo the session's CSRF
-/// token, Sanctum-style (`http::middleware::csrf`), while a bearer request stays
-/// exempt.
+/// the unit handlers and token revocation require a bearer token — or, in a
+/// full-stack project, the session cookie, and a mutation the cookie authenticates
+/// must echo the session's CSRF token, Sanctum-style (`http::middleware::csrf`),
+/// while a bearer request stays exempt. An API-only project has no session cookie:
+/// the bearer token is the only credential.
 // In an API-only project the Sanctum layer below stays out and `state` goes
 // unused; the signature is the same either way.
 #[allow(unused_variables)]

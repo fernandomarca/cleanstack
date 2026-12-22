@@ -1471,8 +1471,8 @@ fn generated_code_compiles_and_passes_its_tests() {
     }
 }
 
-/// The Axum twin of the test above (ADR 0008, phase 2): generates into a copy of the Axum
-/// reference — a scaffold with every field kind in a new context, an aggregate joining it,
+/// The Axum twin of the test above (ADR 0008): generates into a copy of the Axum
+/// reference, a full-stack project as the reference itself is — a scaffold with every field kind in a new context, an aggregate joining it,
 /// one in an existing context without the outbox, a resource, use cases, an event and
 /// consumers — and compiles and tests the result. The database suites run for real when
 /// `TEST_DATABASE_URL`/`TEST_REDIS_URL` are set, as in the reference itself.
@@ -1485,7 +1485,7 @@ fn generated_axum_code_compiles_and_passes_its_tests() {
     write(
         copy.path(),
         "cleanstack.toml",
-        "framework = \"axum\"\nstack = \"api\"\nlayout = 2\n",
+        "framework = \"axum\"\nstack = \"full\"\nlayout = 2\n",
     );
     let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| workspace.join("target"), PathBuf::from);
 

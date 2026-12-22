@@ -22,20 +22,32 @@ pub mod use_cases;
 use std::sync::Arc;
 
 use axum::Router;
+// cleanstack:web:start
 use axum::extract::OriginalUri;
+// cleanstack:web:end
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, from_fn_with_state};
+// cleanstack:web:start
 use axum::response::IntoResponse;
+// cleanstack:web:end
+// cleanstack:web:start
 use axum::routing::get;
+// cleanstack:web:end
 use infrastructure::queue::Queue;
 use infrastructure::shared::Database;
+// cleanstack:web:start
 use tower_sessions::Session;
+// cleanstack:web:end
 
 use crate::config::Config;
+// cleanstack:web:start
 use crate::http::actor::session_user;
+// cleanstack:web:end
 use crate::http::errors::HttpError;
 use crate::http::guards::CredentialLockout;
+// cleanstack:web:start
 use crate::http::inertia::Inertia;
+// cleanstack:web:end
 use crate::http::middleware;
 
 /// What every handler may reach: the configuration, the database and the queue
@@ -51,9 +63,11 @@ pub struct AppState {
     pub queue: Option<Queue>,
     /// Failed token attempts, counted in this process (see `http::guards`).
     pub lockout: Arc<CredentialLockout>,
+    // cleanstack:web:start
     /// Failed login attempts, counted apart from token attempts as the reference
     /// keys its login limiter apart (see `http::guards`).
     pub login_lockout: Arc<CredentialLockout>,
+    // cleanstack:web:end
 }
 
 impl AppState {
@@ -63,7 +77,9 @@ impl AppState {
             db,
             queue: None,
             lockout: Arc::new(CredentialLockout::default()),
+            // cleanstack:web:start
             login_lockout: Arc::new(CredentialLockout::default()),
+            // cleanstack:web:end
         }
     }
 
@@ -118,45 +134,56 @@ impl AppState {
 /// `Error` page for the web routes that do not exist (JSON under `/api`).
 pub fn router(state: AppState) -> Router {
     let docs = state.config.is_local();
+    // cleanstack:web:start
     let session_layer = http::sessions::session_layer(&state.config);
+    // cleanstack:web:end
     let app = Router::new()
         .nest("/api", routes::api::routes(&state))
+        // cleanstack:web:start
         .merge(routes::web::routes(&state))
         .route("/build/{*path}", get(http::assets::build_file))
         .route("/favicon.ico", get(http::assets::favicon))
+        // cleanstack:web:end
         .with_state(state.clone());
     let app = if docs { app.merge(routes::docs::routes()) } else { app };
 
+    // cleanstack:web:start
     let fallback_state = state.clone();
-    app.fallback(
-        move |OriginalUri(uri): OriginalUri, session: Session, inertia: Inertia| {
-            let state = fallback_state.clone();
-            async move {
-                // An unknown `/api` route keeps the API's JSON; an unknown web
-                // route is the reference's `Error` page under the real `404`,
-                // for an Inertia visit and a first visit alike.
-                if uri.path() == "/api" || uri.path().starts_with("/api/") {
-                    return HttpError::Message {
-                        status: StatusCode::NOT_FOUND,
-                        message: "Not Found".to_owned(),
+    // cleanstack:web:end
+    app
+        // cleanstack:web:start api=fallback
+        .fallback(
+            move |OriginalUri(uri): OriginalUri, session: Session, inertia: Inertia| {
+                let state = fallback_state.clone();
+                async move {
+                    // An unknown `/api` route keeps the API's JSON; an unknown web
+                    // route is the reference's `Error` page under the real `404`,
+                    // for an Inertia visit and a first visit alike.
+                    if uri.path() == "/api" || uri.path().starts_with("/api/") {
+                        return HttpError::Message {
+                            status: StatusCode::NOT_FOUND,
+                            message: "Not Found".to_owned(),
+                        }
+                        .into_response();
                     }
-                    .into_response();
+                    let user = session_user(&state, &session).await.ok().flatten();
+                    inertia
+                        .render_error(&state, user.as_ref(), StatusCode::NOT_FOUND, "Not Found")
+                        .await
                 }
-                let user = session_user(&state, &session).await.ok().flatten();
-                inertia
-                    .render_error(&state, user.as_ref(), StatusCode::NOT_FOUND, "Not Found")
-                    .await
+            },
+        )
+        // cleanstack:web:end
+        .method_not_allowed_fallback(|| async {
+            HttpError::Message {
+                status: StatusCode::METHOD_NOT_ALLOWED,
+                message: "Method Not Allowed".to_owned(),
             }
-        },
-    )
-    .method_not_allowed_fallback(|| async {
-        HttpError::Message {
-            status: StatusCode::METHOD_NOT_ALLOWED,
-            message: "Method Not Allowed".to_owned(),
-        }
-    })
-    .layer(session_layer)
-    .layer(from_fn_with_state(state, middleware::queue))
-    .layer(from_fn(middleware::cors))
-    .layer(from_fn(middleware::correlation_id))
+        })
+        // cleanstack:web:start
+        .layer(session_layer)
+        // cleanstack:web:end
+        .layer(from_fn_with_state(state, middleware::queue))
+        .layer(from_fn(middleware::cors))
+        .layer(from_fn(middleware::correlation_id))
 }

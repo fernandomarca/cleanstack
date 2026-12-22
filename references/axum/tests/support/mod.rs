@@ -97,6 +97,7 @@ impl TestDb {
         TestApp { router: router(state) }
     }
 
+    // cleanstack:web:start
     /// The application over this scratch database with sessions stored in the Redis
     /// at `redis_url`, in the `testing` environment.
     pub fn session_app(&self, redis_url: &str) -> TestApp {
@@ -126,6 +127,8 @@ impl TestDb {
             router: router(AppState::new(config, Some(self.db.clone()))),
         }
     }
+
+    // cleanstack:web:end
 
     /// A console configuration pointing at this scratch database, queueing in memory.
     pub fn config(&self) -> Config {
@@ -397,6 +400,7 @@ pub fn cookie_value(pair: &str) -> &str {
     pair.split_once('=').map(|(_, value)| value).unwrap_or_default()
 }
 
+// cleanstack:web:start
 /// The CSRF handshake a browser makes before posting to a web route: a safe
 /// `GET /login` opens (or reuses) the guest session and answers with the
 /// session cookie plus the JS-readable `XSRF-TOKEN` cookie. Returns the
@@ -441,3 +445,4 @@ pub fn xsrf_token_from_cookie(cookie: &str) -> String {
         .unwrap_or_else(|| panic!("no XSRF-TOKEN pair in the cookie header: {cookie}"))
         .to_owned()
 }
+// cleanstack:web:end

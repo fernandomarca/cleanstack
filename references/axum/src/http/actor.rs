@@ -4,17 +4,27 @@
 
 use application::Actor;
 use axum::extract::FromRequestParts;
-use axum::http::header::{AUTHORIZATION, LOCATION};
+use axum::http::header::AUTHORIZATION;
+// cleanstack:web:start
+use axum::http::header::LOCATION;
+// cleanstack:web:end
+use axum::http::HeaderMap;
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, Method, StatusCode};
+// cleanstack:web:start
+use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
+// cleanstack:web:end
 use infrastructure::identity::{SeaOrmApiTokens, UserModel};
+// cleanstack:web:start
 use tower_sessions::Session;
 use uuid::Uuid;
+// cleanstack:web:end
 
 use super::errors::HttpError;
 use super::guards::ApiTokens;
+// cleanstack:web:start
 use super::sessions::USER_ID_KEY;
+// cleanstack:web:end
 use crate::AppState;
 
 /// The signed-in user, from the `Authorization: Bearer <token>` header or, without
@@ -40,6 +50,7 @@ impl FromRequestParts<AppState> for Authenticated {
         let db = state.db.as_ref().ok_or_else(HttpError::database_unavailable)?;
         let users = SeaOrmApiTokens::new(db.clone());
 
+        // cleanstack:web:start api=actor
         let user = match bearer_token(&parts.headers) {
             Some(token) => users
                 .user_by_token_hash(&ApiTokens::hash(token))
@@ -52,12 +63,14 @@ impl FromRequestParts<AppState> for Authenticated {
                 session_user(state, &session).await?
             }
         };
+        // cleanstack:web:end
 
         user.map(|user| Self(actor(&user)))
             .ok_or_else(HttpError::unauthenticated)
     }
 }
 
+// cleanstack:web:start
 /// The user a session cookie signs in, when it signs anyone in: no stored
 /// user id is a guest, a removed user's session resolves to a guest too,
 /// and a stored id with no database to resolve it against is the `503`.
@@ -114,6 +127,8 @@ fn redirect_to_login(method: &Method) -> Response {
     };
     (status, [(LOCATION.as_str(), "/login")]).into_response()
 }
+
+// cleanstack:web:end
 
 /// The use cases' view of a stored user.
 pub fn actor(user: &UserModel) -> Actor {

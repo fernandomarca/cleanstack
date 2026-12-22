@@ -133,12 +133,14 @@ pub fn project(parent: &Path, name: &str, api: bool, framework: &str) -> Result<
     let version = if root.join(".git").exists() { "" } else { "git init\n  " };
     let next_steps = if framework == "axum" {
         // A full-stack project starts with the Inertia pages and their frontend; an
-        // `--api` one keeps the same backend without the frontend files (ADR 0006).
+        // `--api` one is strictly API-only — no pages, no sessions, no Node (ADR 0006).
         let pages = if api {
-            "session login and logout, and no frontend"
+            "no pages and no sessions: strictly the API"
         } else {
             "session login and logout, and the Inertia pages (Welcome, Login, Users) with their React frontend"
         };
+        // Only a full-stack project signs a session cookie, so only it generates a key.
+        let key = if api { "" } else { " && cargo run -- key:generate" };
         let frontend = if api {
             String::new()
         } else {
@@ -152,7 +154,7 @@ pub fn project(parent: &Path, name: &str, api: bool, framework: &str) -> Result<
              for Rust project gets.\n\n\
              Next steps:\n  \
              {enter}{version}\
-             cp .env.example .env && cargo run -- key:generate && docker compose up -d\n  \
+             cp .env.example .env{key} && docker compose up -d\n  \
              cargo run -- migrate && cargo run -- db:seed\n  \
              {frontend}\
              cargo run                  (http://127.0.0.1:8000, /api/health and /docs)\n  \

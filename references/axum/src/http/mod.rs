@@ -1,15 +1,21 @@
 pub mod actor;
+// cleanstack:web:start
 pub mod assets;
 pub mod csrf;
+// cleanstack:web:end
 pub mod errors;
 pub mod guards;
 pub mod handlers;
+// cleanstack:web:start
 pub mod inertia;
+// cleanstack:web:end
 pub mod middleware;
 pub mod openapi;
 pub mod pagination;
 pub mod registry;
+// cleanstack:web:start
 pub mod sessions;
+// cleanstack:web:end
 pub mod validation;
 
 use axum::extract::{FromRequestParts, Path};

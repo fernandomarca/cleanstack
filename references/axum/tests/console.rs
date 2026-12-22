@@ -209,6 +209,7 @@ async fn the_outbox_commands_relay_retry_and_prune() {
     test.cleanup().await;
 }
 
+// cleanstack:web:start
 /// A scratch project directory for `key:generate`, which writes the `.env` of
 /// the directory it runs in. Removed by the test that made it.
 fn scratch_project() -> std::path::PathBuf {
@@ -330,3 +331,4 @@ fn the_env_example_documents_app_key() {
         ".env.example documents APP_KEY:\n{example}"
     );
 }
+// cleanstack:web:end

@@ -19,6 +19,7 @@ pub struct Config {
     /// elsewhere, where it is not — the same rule an API-only Laravel for Rust project
     /// follows (ADR 0006).
     pub env: String,
+    // cleanstack:web:start
     /// The application's secret (`APP_KEY`), signing the session cookie. Required
     /// outside `local` and `testing`, and at least 32 characters there
     /// (`key:generate` writes 64): without one, or with a shorter one, the session
@@ -28,6 +29,7 @@ pub struct Config {
     /// ephemeral one, so development and the suites need no key ceremony; sessions
     /// simply do not survive a restart.
     pub app_key: Option<String>,
+    // cleanstack:web:end
     /// Where the web server listens.
     pub addr: SocketAddr,
     /// The PostgreSQL connection string; `None` until a database is configured, so the
@@ -66,7 +68,9 @@ impl Config {
         Ok(Self {
             name: set("APP_NAME").unwrap_or_else(|| "Axum Clean".to_owned()),
             env: set("APP_ENV").unwrap_or_else(|| "production".to_owned()),
+            // cleanstack:web:start
             app_key: set("APP_KEY"),
+            // cleanstack:web:end
             addr: addr
                 .parse()
                 .map_err(|_| format!("APP_ADDR=`{addr}` is not an address such as 127.0.0.1:8000"))?,
@@ -83,6 +87,7 @@ impl Config {
         self.env == "local"
     }
 
+    // cleanstack:web:start
     /// Whether cookies are `Secure`: everywhere but `local` and `testing`, where
     /// plain HTTP is the point. The session cookie and the CSRF cookie follow
     /// the same rule.
@@ -99,6 +104,8 @@ impl Config {
         matches!(self.env.as_str(), "local" | "testing")
             || self.app_key.as_deref().is_some_and(|key| key.chars().count() >= 32)
     }
+
+    // cleanstack:web:end
 
     /// Builds the queue this configuration asks for, connecting to Redis eagerly so a
     /// wrong `REDIS_URL` fails at startup with its name on the error.
@@ -127,11 +134,13 @@ mod tests {
         let config = Config::from_vars(|_| None).unwrap();
         assert_eq!(config.addr.to_string(), "127.0.0.1:8000");
         assert!(config.database_url.is_none());
+        // cleanstack:web:start
         assert!(config.app_key.is_none());
         assert!(
             !config.sessions_configured(),
             "production without APP_KEY runs no sessions"
         );
+        // cleanstack:web:end
         assert!(!config.is_local(), "docs stay off until APP_ENV=local");
         assert_eq!(config.queue_connection, "redis");
         assert_eq!(config.redis_url, "redis://127.0.0.1:6379");
@@ -157,6 +166,7 @@ mod tests {
         assert!(config.database_url.is_none());
     }
 
+    // cleanstack:web:start
     #[test]
     fn a_short_app_key_counts_as_unset_outside_local_and_testing() {
         let with_key = |env: &str, key: String| {
@@ -184,4 +194,5 @@ mod tests {
             "testing needs no key ceremony, short key included"
         );
     }
+    // cleanstack:web:end
 }

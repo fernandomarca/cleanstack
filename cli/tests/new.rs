@@ -497,6 +497,20 @@ fn an_axum_api_project_leaves_the_web_out() {
     );
     assert!(!read(".env.example").contains("APP_KEY"), "no session cookie to sign");
     assert!(
+        !read("src/config.rs").contains("APP_KEY"),
+        "src/config.rs keeps APP_KEY with no session cookie to sign"
+    );
+    // `key:generate` only signs the full-stack session cookie, so wherever the
+    // API project still mentions it, the same line says it is full-stack only.
+    for file in ["README.md", "README.pt-BR.md", "src/main.rs", "src/console/mod.rs"] {
+        for line in read(file).lines() {
+            assert!(
+                !line.contains("key:generate") || line.contains("full-stack"),
+                "{file} mentions key:generate without saying full-stack: {line}"
+            );
+        }
+    }
+    assert!(
         !read("src/http/registry.rs").contains("web_routes"),
         "the registry wires only the API"
     );

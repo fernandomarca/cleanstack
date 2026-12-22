@@ -386,7 +386,8 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
         // the web handlers and their tests, and the frontend a full-stack project gets.
         "src/http/inertia.rs",
         "src/http/assets.rs",
-        "src/http/handlers/users.rs",
+        "src/http/handlers/web/identity/users/handlers.rs",
+        "src/http/handlers/web/identity/users/routes.rs",
         "src/http/handlers/welcome.rs",
         "tests/inertia.rs",
         "package.json",
@@ -411,6 +412,14 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
     assert!(read("Cargo.toml").contains("axum = \"0.8\""));
     assert!(read("cleanstack.toml").contains("framework = \"axum\""));
     assert!(!read("README.md").contains("{{project}}"));
+
+    // The foundation's user pages are a web unit the registry mounts, and the
+    // web routes merge that registry behind their layers.
+    assert!(
+        read("src/http/registry.rs").contains("web::identity::users::routes::routes()"),
+        "the user pages are mounted by the registry"
+    );
+    assert!(read("src/routes/web.rs").contains(".merge(registry::web_routes())"));
 
     assert!(!root.join("core/domain/src/sales").exists(), "the example stays out");
     assert!(

@@ -92,8 +92,9 @@ src/http/middleware
 src/http/handlers/mod.rs
 src/http/handlers/health.rs
 src/http/handlers/sessions.rs
-src/http/handlers/users.rs
 src/http/handlers/welcome.rs
+src/http/handlers/web/mod.rs
+src/http/handlers/web/identity
 src/http/handlers/api/mod.rs
 src/http/handlers/api/identity
 src/http/handlers/api/tokens.rs

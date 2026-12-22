@@ -1,14 +1,15 @@
 use axum::Router;
 use axum::middleware::{from_fn, from_fn_with_state};
-use axum::routing::{get, post, put};
+use axum::routing::{get, post};
 
 use crate::AppState;
-use crate::http::handlers::{sessions, users, welcome};
-use crate::http::{inertia, middleware};
+use crate::http::handlers::{sessions, welcome};
+use crate::http::{inertia, middleware, registry};
 
 /// The web routes, outside `/api` as in the Laravel for Rust reference: the
 /// welcome page, signing in and out by cookie beside the bearer tokens
-/// under `/api`, and the user pages the signed-in session reaches. The
+/// under `/api`, and the page units the signed-in session reaches, merged
+/// from the registry `cleanstack sync` writes from `handlers/web/`. The
 /// safe `GET /login` renders the login page and issues the session's CSRF
 /// token; the posts sign in (and rotate it) and out (and clear it). Every
 /// route here sits behind the CSRF verification middleware, as Laravel's
@@ -22,10 +23,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/", get(welcome::show))
         .route("/login", get(sessions::create).post(sessions::store))
         .route("/logout", post(sessions::destroy))
-        .route("/users", get(users::index).post(users::store))
-        .route("/users/create", get(users::create))
-        .route("/users/{user}/edit", get(users::edit))
-        .route("/users/{user}", put(users::update).delete(users::destroy))
+        .merge(registry::web_routes())
         .route_layer(from_fn_with_state(state.clone(), middleware::csrf))
         .route_layer(from_fn(inertia::version_check))
         .route_layer(from_fn_with_state(state.clone(), inertia::web_errors))

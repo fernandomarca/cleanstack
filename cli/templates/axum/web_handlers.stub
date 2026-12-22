@@ -20,7 +20,7 @@ use crate::http::errors::{HttpError, OrHttp};
 use crate::http::handlers::api::{{api_path}}::handlers::{Changed{{Aggregate}}, New{{Aggregate}}, {{Aggregate}}Filters};
 use crate::http::inertia::{self, Inertia, redirect_after_mutation};
 use crate::http::pagination::{PaginatedResponse, current_page};
-use crate::http::validation::{Validated, ValidatedQuery};
+use crate::http::validation::{ValidatedForm, ValidatedQuery};
 use crate::use_cases;
 
 const PER_PAGE: u64 = 15;
@@ -61,7 +61,7 @@ pub async fn store(
     State(state): State<AppState>,
     SessionUser(user): SessionUser,
     session: Session,
-    Validated(input): Validated<New{{Aggregate}}>,
+    ValidatedForm(input): ValidatedForm<New{{Aggregate}}>,
 ) -> Result<Response, HttpError> {
     let db = state.require_db()?;
     use_cases::{{context}}::create_{{aggregate}}(db)
@@ -95,7 +95,7 @@ pub async fn update(
     SessionUser(user): SessionUser,
     session: Session,
     ResourceId(id): ResourceId,
-    Validated(input): Validated<Changed{{Aggregate}}>,
+    ValidatedForm(input): ValidatedForm<Changed{{Aggregate}}>,
 ) -> Result<Response, HttpError> {
     let db = state.require_db()?;
     use_cases::{{context}}::update_{{aggregate}}(db)

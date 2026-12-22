@@ -565,3 +565,140 @@ fn a_new_axum_api_project_answers_404_on_post_login() {
         .unwrap();
     assert!(status.success(), "POST /login is not 404 in the generated API project");
 }
+
+/// The Axum twin of `a_new_project_passes_its_checks_and_keeps_passing_as_it_grows`
+/// (ADR 0008, phase 3): a full-stack project grows with pages (`--inertia` on the
+/// resource and the scaffold). Needs PostgreSQL and Redis for the generated suites
+/// to run for real: `TEST_DATABASE_URL` and `TEST_REDIS_URL` from the environment,
+/// as in the reference itself; without them those suites print that they skip.
+#[test]
+#[ignore = "creates and compiles a whole project"]
+fn a_new_axum_project_passes_its_checks_and_keeps_passing_as_it_grows() {
+    axum_passes_its_checks_and_keeps_passing_as_it_grows(false);
+}
+
+/// The same for an API-only Axum project (ADR 0006), whose generators make no pages.
+#[test]
+#[ignore = "creates and compiles a whole project"]
+fn a_new_axum_api_project_passes_its_checks_and_keeps_passing_as_it_grows() {
+    axum_passes_its_checks_and_keeps_passing_as_it_grows(true);
+}
+
+fn axum_passes_its_checks_and_keeps_passing_as_it_grows(api: bool) {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../references/axum");
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| workspace.join("target"), PathBuf::from);
+    let flags: &[&str] = if api {
+        &["--framework", "axum", "--api"]
+    } else {
+        &["--framework", "axum"]
+    };
+    let (_parent, root) = new_project_with("shop", flags);
+
+    let cargo = |args: &[&str]| {
+        let status = Command::new(env!("CARGO"))
+            .args(args)
+            .current_dir(&root)
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "cargo {args:?} failed in the new Axum project");
+    };
+    // The frontend checks run only where Node is at hand: the CLI's CI job does
+    // not promise it (the reference's own frontend job covers the foundation),
+    // so without npm this says so and the Rust checks still run in full.
+    let npm = |args: &[&str]| {
+        let status = Command::new("npm").args(args).current_dir(&root).status().unwrap();
+        assert!(status.success(), "npm {args:?} failed in the new Axum project");
+    };
+    let frontend = !api
+        && Command::new("npm")
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success());
+    if !api && !frontend {
+        eprintln!("skipping the frontend checks: npm is not available on this machine");
+    }
+
+    cargo(&["fmt", "--all", "--check"]);
+    cargo(&[
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]);
+    cargo(&["test", "--workspace"]);
+
+    // Installed before growing, as `new` tells the user to: the generators lay
+    // the pages they write out with the project's own formatter when it is there.
+    if frontend {
+        npm(&["ci", "--no-audit", "--no-fund"]);
+    }
+
+    for args in [
+        &[
+            "g",
+            "aggregate",
+            "invoice",
+            "-c",
+            "billing",
+            "number",
+            "total:int",
+            "paid:bool",
+            "due_on:date?",
+            "notes:text?",
+            "customer_id:uuid",
+        ][..],
+        &["g", "aggregate", "credit_note", "-c", "billing"],
+        &[
+            "g",
+            "aggregate",
+            "parcel",
+            "-c",
+            "shipping",
+            "--events",
+            "none",
+            "weight:int",
+            "fragile:bool?",
+        ],
+        &["g", "resource", "credit_note", "-c", "billing"],
+        &["g", "resource", "invoice", "-c", "billing"],
+        &["g", "resource", "parcel", "-c", "shipping", "--flat", "--inertia"],
+        &["g", "use-case", "approve_invoice", "-c", "billing"],
+        &["g", "use-case", "find_invoices", "-c", "billing", "--query"],
+        &[
+            "g",
+            "scaffold",
+            "carrier",
+            "-c",
+            "shipping",
+            "name",
+            "code:string?",
+            "active:bool",
+            "--inertia",
+        ],
+        &["g", "event", "invoice_paid", "-c", "billing"],
+        &["g", "event", "invoice_paid", "-c", "billing", "--version", "2"],
+        &["g", "consumer", "shipping", "--on", "billing.invoice_paid"],
+        &["g", "consumer", "shipping", "--on", "identity.user_removed"],
+    ] {
+        let args: Vec<&str> = args
+            .iter()
+            .copied()
+            .filter(|arg| !(api && *arg == "--inertia"))
+            .collect();
+        let output = cleanstack(&root, &args);
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+    }
+
+    cargo(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
+    cargo(&["test", "--workspace"]);
+
+    // The grown frontend, generated pages included, builds and type-checks.
+    if frontend {
+        npm(&["run", "build"]);
+        npm(&["run", "types:check"]);
+    }
+}

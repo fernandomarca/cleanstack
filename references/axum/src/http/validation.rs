@@ -9,7 +9,11 @@
 //! reference declares (`required`, `email`, `max_length`, `password` + `confirmed`,
 //! `one_of`, `min_value`/`max_value`) with `validator` attributes, and normalize first
 //! (trim, lowercase an email, uppercase a currency) in `Input::prepare`, where the
-//! reference puts its transforms.
+//! reference puts its transforms. A web form submits every value as a string — a
+//! checked checkbox as `"on"`, a number as its digits, a blank optional field as
+//! `""` — and the Inertia client sends those strings in its JSON, so a field whose
+//! string does not fit its type is read the way the reference's framework reads a
+//! form value (`validated` below) before it is called invalid.
 
 use std::collections::BTreeMap;
 
@@ -88,10 +92,60 @@ impl<T: Input> FromRequestParts<crate::AppState> for ValidatedQuery<T> {
     }
 }
 
-fn validated<T: Input>(value: serde_json::Value) -> Result<Validated<T>, HttpError> {
-    let mut input: T = serde_path_to_error::deserialize(value).map_err(type_error)?;
+fn validated<T: Input>(mut value: serde_json::Value) -> Result<Validated<T>, HttpError> {
+    // A form's strings, read as the types they name: each retry reads one field
+    // whose string did not fit (a checkbox's `"on"`, a number's digits, a blank
+    // optional field) as the value a form means by it, until the input fits or a
+    // field cannot be read that way and is invalid as it stands. A string field
+    // is never rewritten: its value already fits, however numeric it looks.
+    let mut input: T = loop {
+        match serde_path_to_error::deserialize::<_, T>(value.clone()) {
+            Ok(input) => break input,
+            Err(error) => {
+                let field = error.path().to_string();
+                let field = field.split(['.', '[']).next().unwrap_or_default();
+                if field.is_empty() || field == "." || !read_as_form_value(&mut value, field) {
+                    return Err(type_error(error));
+                }
+            }
+        }
+    };
     validate(&mut input)?;
     Ok(Validated(input))
+}
+
+/// Reads `field`'s form string as the value it names, in place; `false` when it
+/// names none (or is not a string, or was already read once), leaving the type
+/// error to answer for it.
+fn read_as_form_value(value: &mut serde_json::Value, field: &str) -> bool {
+    let Some(slot) = value.get_mut(field) else {
+        return false;
+    };
+    let read = match &*slot {
+        serde_json::Value::String(text) => match text.as_str() {
+            "" => Some(serde_json::Value::Null),
+            "on" | "true" => Some(serde_json::Value::Bool(true)),
+            "false" => Some(serde_json::Value::Bool(false)),
+            _ => text
+                .parse::<i64>()
+                .ok()
+                .map(|number| serde_json::Value::Number(number.into())),
+        },
+        // A checkbox given as `1` or `0`, the other spelling a form may use.
+        serde_json::Value::Number(number) => match number.as_i64() {
+            Some(1) => Some(serde_json::Value::Bool(true)),
+            Some(0) => Some(serde_json::Value::Bool(false)),
+            _ => None,
+        },
+        _ => None,
+    };
+    match read {
+        Some(read) => {
+            *slot = read;
+            true
+        }
+        None => false,
+    }
 }
 
 /// A value of the wrong type (a string where a number belongs, say) is a `422` for that
@@ -183,9 +237,95 @@ pub fn one_of(value: &str, allowed: &[&str]) -> Result<(), ValidationError> {
 }
 
 /// Trims a string field in `prepare`, as the reference's input trimming does. A field
-/// left blank stays present-but-empty, so `required` is the rule it breaks.
+/// left blank becomes absent, as the reference's empty-string-to-null conversion
+/// leaves it: an optional field is then `None`, and a required one breaks `required`.
 pub fn trim(value: &mut Option<String>) {
     if let Some(text) = value {
-        *text = text.trim().to_owned();
+        let text = text.trim().to_owned();
+        *value = (!text.is_empty()).then_some(text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+    use serde_json::json;
+    use validator::Validate;
+
+    use super::{Input, trim, validated};
+
+    #[derive(Debug, Deserialize, Validate)]
+    struct Form {
+        #[validate(required, length(min = 1, max = 255))]
+        name: Option<String>,
+        #[validate(skip)]
+        #[serde(default)]
+        paid: bool,
+        #[validate(required)]
+        total: Option<i64>,
+        #[validate(skip)]
+        due_on: Option<jiff::civil::Date>,
+        #[validate(skip)]
+        notes: Option<String>,
+    }
+
+    impl Input for Form {
+        fn prepare(&mut self) {
+            trim(&mut self.name);
+            trim(&mut self.notes);
+        }
+    }
+
+    #[test]
+    fn a_forms_strings_are_read_as_the_types_they_name() {
+        // As the Inertia client sends a submitted form: every value a string,
+        // the checked checkbox `"on"`, the blank optional fields `""`.
+        let form = validated::<Form>(json!({
+            "name": "  Example  ",
+            "paid": "on",
+            "total": "42",
+            "due_on": "",
+            "notes": "",
+        }))
+        .unwrap()
+        .0;
+
+        assert_eq!(form.name.as_deref(), Some("Example"));
+        assert!(form.paid);
+        assert_eq!(form.total, Some(42));
+        assert_eq!(form.due_on, None);
+        assert_eq!(form.notes, None);
+    }
+
+    #[test]
+    fn typed_values_and_numeric_strings_stand_as_they_are() {
+        let form = validated::<Form>(json!({
+            "name": "123",
+            "paid": true,
+            "total": 42,
+            "due_on": "2026-01-31",
+            "notes": "Example text",
+        }))
+        .unwrap()
+        .0;
+
+        assert_eq!(form.name.as_deref(), Some("123"), "a string field keeps its digits");
+        assert!(form.paid);
+        assert_eq!(form.total, Some(42));
+        assert_eq!(form.due_on, Some(jiff::civil::date(2026, 1, 31)));
+        assert_eq!(form.notes.as_deref(), Some("Example text"));
+    }
+
+    #[test]
+    fn a_value_no_form_reading_fits_is_invalid() {
+        let error = validated::<Form>(json!({
+            "name": "Example",
+            "paid": "perhaps",
+            "total": "42",
+        }))
+        .err()
+        .expect("a checkbox is not `perhaps`");
+
+        assert!(format!("{error:?}").contains("paid"), "{error:?}");
     }
 }

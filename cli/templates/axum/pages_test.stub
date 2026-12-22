@@ -1,0 +1,174 @@
+mod support;
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Map, Value, json};
+use support::{
+    PASSWORD, TestApp, TestResponse, cookie_pair, csrf_handshake, seed_user, set_cookie_headers,
+    xsrf_token_from_cookie,
+};
+
+/// Both gates, Redis first so a missing Redis skips before a scratch database
+/// exists to leak.
+macro_rules! session_or_skip {
+    () => {{
+        let redis = crate::test_redis_or_skip!();
+        let test = crate::test_db_or_skip!();
+        (test, redis)
+    }};
+}
+
+/// Logs in over the JSON contract and returns the combined cookie header of
+/// the authenticated session, as a browser would hold it.
+async fn log_in(app: &TestApp, email: &str) -> String {
+    let (guest_cookie, guest_token) = csrf_handshake(app).await;
+    let response = app
+        .request(
+            Method::POST,
+            "/login",
+            None,
+            Some(json!({ "email": email, "password": PASSWORD })),
+            &[("cookie", &guest_cookie), ("x-xsrf-token", &guest_token)],
+        )
+        .await;
+    assert!(
+        response.status.is_success(),
+        "login succeeds ({}): {}",
+        response.status,
+        response.text
+    );
+    let xsrf = cookie_pair(&response, "XSRF-TOKEN").unwrap_or_else(|| {
+        panic!(
+            "login sets the rotated XSRF-TOKEN cookie: {:?}",
+            set_cookie_headers(&response)
+        )
+    });
+    let session = set_cookie_headers(&response)
+        .into_iter()
+        .find(|header| header.to_lowercase().contains("httponly") && !header.starts_with("XSRF-TOKEN="))
+        .map(|header| header.split(';').next().unwrap_or_default().trim().to_owned())
+        .unwrap_or_else(|| panic!("login sets the session cookie: {:?}", set_cookie_headers(&response)));
+    format!("{session}; {xsrf}")
+}
+
+/// A request as the Inertia client makes it, beside the caller's headers.
+async fn inertia_request(
+    app: &TestApp,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+    headers: &[(&str, &str)],
+) -> TestResponse {
+    let mut all: Vec<(&str, &str)> = vec![("x-inertia", "true"), ("x-requested-with", "XMLHttpRequest")];
+    all.extend_from_slice(headers);
+    app.request(method, path, None, body, &all).await
+}
+
+async fn inertia_get(app: &TestApp, path: &str, cookie: &str) -> TestResponse {
+    inertia_request(app, Method::GET, path, None, &[("cookie", cookie)]).await
+}
+
+/// The page object an Inertia visit answers with, its component checked.
+fn assert_page(response: &TestResponse, component: &str) -> Value {
+    response.assert_ok();
+    let page = response.json();
+    assert_eq!(page["component"], component, "page object: {page}");
+    page
+}
+
+/// A redirect to `path` under `status` (the `Location` may be absolute).
+fn assert_redirects_to(response: &TestResponse, status: StatusCode, path: &str) {
+    response.assert_status(status);
+    let location = response
+        .header("location")
+        .unwrap_or_else(|| panic!("a redirect carries Location: {:?}", response.headers));
+    assert!(
+        location == path || location.ends_with(path),
+        "redirects to {path}: {location}"
+    );
+}
+
+/// The form pairs a browser submits, as the Inertia client sends them: every
+/// value a string, a checked checkbox `"on"`.
+fn form(pairs: &[(&str, &str)]) -> Value {
+    Value::Object(
+        pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), Value::String((*value).to_owned())))
+            .collect::<Map<String, Value>>(),
+    )
+}
+
+#[tokio::test]
+async fn {{aggregates}}_are_listed_created_edited_and_deleted_from_their_pages() {
+    let (test, redis) = session_or_skip!();
+    let app = test.session_app(&redis);
+    seed_user(&test.db, "Member", "member@example.test", "member").await;
+    let cookie = log_in(&app, "member@example.test").await;
+    let token = xsrf_token_from_cookie(&cookie);
+    let auth: [(&str, &str); 2] = [("cookie", &cookie), ("x-xsrf-token", &token)];
+
+    assert_page(
+        &inertia_get(&app, "/{{url}}/create", &cookie).await,
+        "{{page}}/Create",
+    );
+    let response = inertia_request(
+        &app,
+        Method::POST,
+        "/{{url}}",
+        Some(form(&[{{sample_form}}])),
+        &auth,
+    )
+    .await;
+    assert_redirects_to(&response, StatusCode::SEE_OTHER, "/{{url}}");
+
+    let page = assert_page(&inertia_get(&app, "/{{url}}", &cookie).await, "{{page}}/Index");
+    assert_eq!(
+        page["flash"]["toast"], "{{Human}} created.",
+        "the toast the mutation flashed: {page}"
+    );
+    let {{aggregates}} = &page["props"]["{{aggregates}}"]["data"];
+    assert_eq!({{aggregates}}.as_array().map(Vec::len), Some(1), "one {{human}} listed: {page}");
+    let id = {{aggregates}}[0]["id"].as_str().unwrap().to_owned();
+
+    let page = assert_page(
+        &inertia_get(&app, &format!("/{{url}}/{id}/edit"), &cookie).await,
+        "{{page}}/Edit",
+    );
+    assert_eq!(page["props"]["{{aggregate}}"]["version"], 1, "page object: {page}");
+
+    let response = inertia_request(
+        &app,
+        Method::PUT,
+        &format!("/{{url}}/{id}"),
+        Some(form(&[{{changed_form}}])),
+        &auth,
+    )
+    .await;
+    assert_redirects_to(&response, StatusCode::SEE_OTHER, "/{{url}}");
+    let page = assert_page(
+        &inertia_get(&app, &format!("/{{url}}/{id}/edit"), &cookie).await,
+        "{{page}}/Edit",
+    );
+    assert_eq!(page["props"]["{{aggregate}}"]["version"], 2, "page object: {page}");
+
+    let response = inertia_request(&app, Method::DELETE, &format!("/{{url}}/{id}"), None, &auth).await;
+    assert_redirects_to(&response, StatusCode::SEE_OTHER, "/{{url}}");
+    let page = assert_page(&inertia_get(&app, "/{{url}}", &cookie).await, "{{page}}/Index");
+    assert_eq!(
+        page["props"]["{{aggregates}}"]["data"].as_array().map(Vec::len),
+        Some(0),
+        "the {{human}} is gone: {page}"
+    );
+
+    test.cleanup().await;
+}
+
+#[tokio::test]
+async fn guests_are_sent_to_the_login_page() {
+    let (test, redis) = session_or_skip!();
+    let app = test.session_app(&redis);
+
+    assert_redirects_to(&app.get("/{{url}}").await, StatusCode::FOUND, "/login");
+
+    test.cleanup().await;
+}

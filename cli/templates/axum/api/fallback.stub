@@ -1,0 +1,7 @@
+        .fallback(|| async {
+            // No pages to render: an unknown route is the API's JSON `404`.
+            HttpError::Message {
+                status: StatusCode::NOT_FOUND,
+                message: "Not Found".to_owned(),
+            }
+        })

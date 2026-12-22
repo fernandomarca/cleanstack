@@ -1,0 +1,130 @@
+//! The web {{human}} pages: the same use cases the `/api` unit calls,
+//! rendered as Inertia pages for the signed-in session and redirected `303`
+//! back to the index after a mutation, flashing the toast for the index to
+//! show once. A validation failure redirects back to the form with the
+//! `errors` prop and a forbidden or missing {{human}} renders the `Error`
+//! page (see `http::inertia::web_errors`). Guests never reach these
+//! handlers — the `SessionUser` extractor redirects them to the login page
+//! first.
+
+use application::{{context}}::{Delete{{Aggregate}}Command, Get{{Aggregate}}Query, List{{Aggregates}}Query};
+use axum::extract::State;
+use axum::response::Response;
+use serde_json::{Map, json};
+use tower_sessions::Session;
+
+use crate::AppState;
+use crate::http::ResourceId;
+use crate::http::actor::{SessionUser, actor};
+use crate::http::errors::{HttpError, OrHttp};
+use crate::http::handlers::api::{{api_path}}::handlers::{Changed{{Aggregate}}, New{{Aggregate}}, {{Aggregate}}Filters};
+use crate::http::inertia::{self, Inertia, redirect_after_mutation};
+use crate::http::pagination::{PaginatedResponse, current_page};
+use crate::http::validation::{ValidatedForm, ValidatedQuery};
+use crate::use_cases;
+
+const PER_PAGE: u64 = 15;
+
+pub async fn index(
+    State(state): State<AppState>,
+    SessionUser(user): SessionUser,
+    inertia: Inertia,
+    ValidatedQuery(filters): ValidatedQuery<{{Aggregate}}Filters>,
+) -> Result<Response, HttpError> {
+    let db = state.require_db()?;
+    let page = use_cases::{{context}}::list_{{aggregates}}(db)
+        .execute(
+            &actor(&user),
+            List{{Aggregates}}Query {
+                page: current_page(filters.page.as_deref()),
+                per_page: PER_PAGE,
+            },
+        )
+        .await
+        .or_http()?;
+    let {{aggregates}} = PaginatedResponse::new(page, "/{{url}}", &[]);
+
+    let mut props = Map::new();
+    props.insert("{{aggregates}}".to_owned(), json!({{aggregates}}));
+    inertia.render(&state, Some(&user), "{{page}}/Index", props).await
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    SessionUser(user): SessionUser,
+    inertia: Inertia,
+) -> Result<Response, HttpError> {
+    inertia.render(&state, Some(&user), "{{page}}/Create", Map::new()).await
+}
+
+pub async fn store(
+    State(state): State<AppState>,
+    SessionUser(user): SessionUser,
+    session: Session,
+    ValidatedForm(input): ValidatedForm<New{{Aggregate}}>,
+) -> Result<Response, HttpError> {
+    let db = state.require_db()?;
+    use_cases::{{context}}::create_{{aggregate}}(db)
+        .execute(&actor(&user), input.into_command())
+        .await
+        .or_http()?;
+
+    inertia::flash(&session, "toast", "{{Human}} created.").await?;
+    Ok(redirect_after_mutation("/{{url}}"))
+}
+
+pub async fn edit(
+    State(state): State<AppState>,
+    SessionUser(user): SessionUser,
+    inertia: Inertia,
+    ResourceId(id): ResourceId,
+) -> Result<Response, HttpError> {
+    let db = state.require_db()?;
+    let {{aggregate}} = use_cases::{{context}}::get_{{aggregate}}(db)
+        .execute(&actor(&user), Get{{Aggregate}}Query { id })
+        .await
+        .or_http()?;
+
+    let mut props = Map::new();
+    props.insert("{{aggregate}}".to_owned(), json!({{aggregate}}));
+    inertia.render(&state, Some(&user), "{{page}}/Edit", props).await
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    SessionUser(user): SessionUser,
+    session: Session,
+    ResourceId(id): ResourceId,
+    ValidatedForm(input): ValidatedForm<Changed{{Aggregate}}>,
+) -> Result<Response, HttpError> {
+    let db = state.require_db()?;
+    use_cases::{{context}}::update_{{aggregate}}(db)
+        .execute(&actor(&user), input.into_command(id))
+        .await
+        .or_http()?;
+
+    inertia::flash(&session, "toast", "{{Human}} updated.").await?;
+    Ok(redirect_after_mutation("/{{url}}"))
+}
+
+pub async fn destroy(
+    State(state): State<AppState>,
+    SessionUser(user): SessionUser,
+    session: Session,
+    ResourceId(id): ResourceId,
+) -> Result<Response, HttpError> {
+    let db = state.require_db()?;
+    use_cases::{{context}}::delete_{{aggregate}}(db)
+        .execute(
+            &actor(&user),
+            Delete{{Aggregate}}Command {
+                id,
+                expected_version: None,
+            },
+        )
+        .await
+        .or_http()?;
+
+    inertia::flash(&session, "toast", "{{Human}} deleted.").await?;
+    Ok(redirect_after_mutation("/{{url}}"))
+}

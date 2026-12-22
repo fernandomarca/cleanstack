@@ -16,9 +16,9 @@ served by the Axum edge itself — on the same core a Laravel for Rust project g
 (the ambient unit of work, the transactional outbox, the idempotent inbox), migrations in
 Rust in the `migration` crate, and the HTTP edge in `src/http/` with the composition root
 in `src/use_cases/`. One binary runs every process, with the reference's command names:
-`cargo run -- key:generate` (writes a fresh `APP_KEY` into `.env`), `migrate`, `db:seed`,
-`user:token <email>`, `outbox:relay`, `outbox:retry`,
-`outbox:prune`, `queue:work` (typed jobs on apalis with Redis: the outbox relay, the
+`cargo run -- key:generate` (full-stack only: writes a fresh `APP_KEY` into `.env`),
+`migrate`, `db:seed`, `user:token <email>`, `outbox:relay`, `outbox:retry`, `outbox:prune`,
+`queue:work` (typed jobs on apalis with Redis: the outbox relay, the
 welcome email through lettre or the log driver, the audit listeners) and `schedule:work`
 (relay every minute, prune daily). Grow it with the generators —
 `cleanstack g context <context>`, `cleanstack g scaffold <aggregate> -c <context>`,
@@ -26,14 +26,18 @@ welcome email through lettre or the log driver, the audit listeners) and `schedu
 — which write the same core a Laravel for Rust project gets, with SeaORM adapters, a
 migration in the `migration` crate and an `/api` unit per resource; they keep
 `docs/glossary.md` and `docs/context-map.md` (and their Portuguese versions) in step.
-Generating pages (`g scaffold --inertia`) is the next slice of phase 3 of ADR 0008 and
-still refuses; the pages above are the foundation's. A project created with `--api`
-holds this same backend without the frontend files: no `package.json`, `resources/` or
-Node toolchain, and its `Dockerfile` builds without the frontend stage.
+Generating pages works too: `cleanstack g scaffold <aggregate> -c <context> --inertia`
+(and `g resource --inertia`) also writes a `web/` unit with the page handlers and
+routes, the React pages (Index, Create, Edit) and their test, and `cleanstack sync`
+registers the unit in `web_routes`. A project created with `--api` is strictly
+API-only instead: none of the web half above — no pages, session login, CSRF or
+Inertia, no `package.json`, `resources/` or Node toolchain, `POST /login` answering
+`404`, its `Dockerfile` building without the frontend stage — and `--inertia` is
+refused there.
 
 ```shell
 cp .env.example .env   # DATABASE_URL and REDIS_URL match compose.yaml
-cargo run -- key:generate   # writes a fresh APP_KEY into .env
+cargo run -- key:generate   # full-stack only: writes a fresh APP_KEY into .env
 docker compose up -d   # PostgreSQL and Redis
 cargo run -- migrate && cargo run -- db:seed
 npm install && npm run build   # full-stack only: the frontend, served from public/build

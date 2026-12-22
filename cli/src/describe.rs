@@ -21,11 +21,11 @@ pub struct Project {
     /// The framework it is built on (ADR 0008): `laravel-rust` or `axum`. The generators
     /// and `sync` dispatch on it; the core they write is the same.
     framework: &'static str,
-    /// `full` (pages and `/api`) or `api` (no frontend toolchain; on Axum the pages'
-    /// backend stays, on Laravel for Rust only `/api` is served).
+    /// `full` (pages, session login and `/api`) or `api` (only `/api`: no pages,
+    /// sessions or Node, on either framework, ADR 0006).
     stack: &'static str,
     /// What the generators can do in this project today: the `/api` generators and `sync`
-    /// on either framework, plus `inertia` (generating pages) only where that exists.
+    /// on either framework, plus `inertia` (generating pages) in a full-stack project.
     capabilities: Vec<&'static str>,
     /// The layout of its generated code; null when the project does not record one.
     layout: Option<u32>,

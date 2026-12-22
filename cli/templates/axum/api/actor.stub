@@ -1,0 +1,8 @@
+        // No session cookie signs anyone in here: the bearer token alone decides.
+        let user = match bearer_token(&parts.headers) {
+            Some(token) => users
+                .user_by_token_hash(&ApiTokens::hash(token))
+                .await
+                .map_err(HttpError::internal)?,
+            None => None,
+        };

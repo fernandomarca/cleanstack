@@ -44,6 +44,10 @@ struct Stubs {
     http_routes: &'static str,
     http_openapi: &'static str,
     feature_test: &'static str,
+    web_unit: &'static str,
+    web_handlers: &'static str,
+    web_routes: &'static str,
+    pages_test: &'static str,
     /// How its adapters are named: `Laravel<Aggregate>Repository`, `SeaOrm<Aggregate>Repository`.
     adapter_prefix: &'static str,
 }
@@ -68,6 +72,10 @@ impl Stubs {
                 http_routes: include_str!("../templates/laravel-rust/http_routes.stub"),
                 http_openapi: include_str!("../templates/laravel-rust/http_openapi.stub"),
                 feature_test: include_str!("../templates/laravel-rust/feature_test.stub"),
+                web_unit: include_str!("../templates/laravel-rust/web_unit.stub"),
+                web_handlers: include_str!("../templates/laravel-rust/web_handlers.stub"),
+                web_routes: include_str!("../templates/laravel-rust/web_routes.stub"),
+                pages_test: include_str!("../templates/laravel-rust/pages_test.stub"),
                 adapter_prefix: "Laravel",
             },
             Framework::Axum => Self {
@@ -87,20 +95,21 @@ impl Stubs {
                 http_routes: include_str!("../templates/axum/http_routes.stub"),
                 http_openapi: include_str!("../templates/axum/http_openapi.stub"),
                 feature_test: include_str!("../templates/axum/feature_test.stub"),
+                web_unit: include_str!("../templates/axum/web_unit.stub"),
+                web_handlers: include_str!("../templates/axum/web_handlers.stub"),
+                web_routes: include_str!("../templates/axum/web_routes.stub"),
+                pages_test: include_str!("../templates/axum/pages_test.stub"),
                 adapter_prefix: "SeaOrm",
             },
         }
     }
 }
 
-/// The generated pages, Laravel for Rust only until the next slice of phase 3 of ADR 0008 brings page generation to Axum.
-const WEB_UNIT: &str = include_str!("../templates/laravel-rust/web_unit.stub");
-const WEB_HANDLERS: &str = include_str!("../templates/laravel-rust/web_handlers.stub");
-const WEB_ROUTES: &str = include_str!("../templates/laravel-rust/web_routes.stub");
-const PAGE_INDEX: &str = include_str!("../templates/laravel-rust/page_index.stub");
-const PAGE_CREATE: &str = include_str!("../templates/laravel-rust/page_create.stub");
-const PAGE_EDIT: &str = include_str!("../templates/laravel-rust/page_edit.stub");
-const PAGES_TEST: &str = include_str!("../templates/laravel-rust/pages_test.stub");
+/// The generated React pages, one shared stub set for both frameworks: the
+/// props the two web units render are the same.
+const PAGE_INDEX: &str = include_str!("../templates/core/page_index.stub");
+const PAGE_CREATE: &str = include_str!("../templates/core/page_create.stub");
+const PAGE_EDIT: &str = include_str!("../templates/core/page_edit.stub");
 
 const CORE_CRATES: [&str; 3] = ["domain", "application", "infrastructure"];
 
@@ -373,8 +382,8 @@ pub fn use_case(plan: &mut Plan, names: &Names, query: bool) -> Result<(), Strin
 /// `show`, `update` and `destroy` handlers, their `routes.rs` and their `openapi.rs`; plus a feature
 /// test. The folder is `api/<context>/<resource>/`, or `api/<resource>/` when `flat`. Without
 /// `fields`, they are read from the aggregate's `Details` struct. With `inertia`, also its pages:
-/// a `web/` unit with the page handlers and routes, the React pages and their test (Laravel for
-/// Rust only, until the next slice of phase 3 of ADR 0008; `actions` refuses it on Axum before anything is planned).
+/// a `web/` unit with the page handlers and routes, the React pages and their test, on either
+/// framework (`actions` refuses it in an API-only project before anything is planned).
 pub fn resource(
     plan: &mut Plan,
     names: &Names,
@@ -447,16 +456,17 @@ pub fn resource(
     let web: Vec<String> = std::iter::once("web".to_owned()).chain(path.iter().cloned()).collect();
     let folder = format!("src/http/handlers/{}", web.join("/"));
     for (file, template) in [
-        ("mod.rs", WEB_UNIT),
-        ("handlers.rs", WEB_HANDLERS),
-        ("routes.rs", WEB_ROUTES),
+        ("mod.rs", stubs.web_unit),
+        ("handlers.rs", stubs.web_handlers),
+        ("routes.rs", stubs.web_routes),
     ] {
         plan.create(&format!("{folder}/{file}"), render(template))?;
     }
+    crate::sync::declare_unit(plan, &web)?;
     for (file, template) in [("Index", PAGE_INDEX), ("Create", PAGE_CREATE), ("Edit", PAGE_EDIT)] {
         plan.create(&format!("resources/js/pages/{page}/{file}.tsx"), render(template))?;
     }
-    plan.create(&format!("tests/{plural}_pages.rs"), render(PAGES_TEST))
+    plan.create(&format!("tests/{plural}_pages.rs"), render(stubs.pages_test))
 }
 
 /// A versioned integration event appended to the context's `integration.rs`: version 1, or the

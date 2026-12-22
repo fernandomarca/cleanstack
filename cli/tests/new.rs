@@ -386,7 +386,8 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
         // the web handlers and their tests, and the frontend a full-stack project gets.
         "src/http/inertia.rs",
         "src/http/assets.rs",
-        "src/http/handlers/users.rs",
+        "src/http/handlers/web/identity/users/handlers.rs",
+        "src/http/handlers/web/identity/users/routes.rs",
         "src/http/handlers/welcome.rs",
         "tests/inertia.rs",
         "package.json",
@@ -412,6 +413,14 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
     assert!(read("cleanstack.toml").contains("framework = \"axum\""));
     assert!(!read("README.md").contains("{{project}}"));
 
+    // The foundation's user pages are a web unit the registry mounts, and the
+    // web routes merge that registry behind their layers.
+    assert!(
+        read("src/http/registry.rs").contains("web::identity::users::routes::routes()"),
+        "the user pages are mounted by the registry"
+    );
+    assert!(read("src/routes/web.rs").contains(".merge(registry::web_routes())"));
+
     assert!(!root.join("core/domain/src/sales").exists(), "the example stays out");
     assert!(
         read("core/infrastructure/src/queue/mod.rs").contains("cleanstack:jobs:variants:start"),
@@ -425,17 +434,31 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
     assert!(read("docs/glossary.md").contains("## Billing context"));
     assert!(read("docs/context-map.md").contains("`billing.invoice_created`"));
 
-    // Generating pages is the next slice of phase 3, refused clearly.
+    // Pages generate in a full-stack Axum project (ADR 0008, phase 3): a web unit,
+    // the React pages and their test, registered for sync.
     let output = cleanstack(&root, &["g", "scaffold", "parcel", "-c", "shipping", "--inertia"]);
-    assert!(!output.status.success());
-    assert!(stderr(&output).contains("phase 3 of ADR 0008"), "{}", stderr(&output));
+    assert!(output.status.success(), "{}", stderr(&output));
+    for generated in [
+        "src/http/handlers/web/shipping/parcels/handlers.rs",
+        "src/http/handlers/web/shipping/parcels/routes.rs",
+        "resources/js/pages/Shipping/Parcels/Index.tsx",
+        "resources/js/pages/Shipping/Parcels/Create.tsx",
+        "resources/js/pages/Shipping/Parcels/Edit.tsx",
+        "tests/parcels_pages.rs",
+    ] {
+        assert!(root.join(generated).is_file(), "{generated} is generated");
+    }
+    assert!(read("src/http/registry.rs").contains("pub fn web_routes("));
+    assert!(read("src/http/registry.rs").contains("web::shipping::parcels::routes::routes()"));
 }
 
 #[test]
-fn an_axum_api_project_leaves_the_frontend_out_and_keeps_the_backend() {
+fn an_axum_api_project_leaves_the_web_out() {
     let (_parent, root) = new_project_with("demo-axum-api", &["--framework", "axum", "--api"]);
     let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
 
+    // Strictly API-only, as in the Laravel-Rust reference (ADR 0006): no frontend,
+    // no pages' backend, no sessions, CSRF, Inertia or asset serving.
     for left_out in [
         "package.json",
         "package-lock.json",
@@ -443,25 +466,69 @@ fn an_axum_api_project_leaves_the_frontend_out_and_keeps_the_backend() {
         "tsconfig.json",
         "resources",
         "public",
-    ] {
-        assert!(!root.join(left_out).exists(), "{left_out} is frontend-only");
-    }
-    // The backend is the full-stack one, pages' routes included, as the session and
-    // CSRF slices shipped it: only the frontend files stay out.
-    for kept in [
+        "src/routes/web.rs",
         "src/http/inertia.rs",
         "src/http/assets.rs",
+        "src/http/csrf.rs",
+        "src/http/sessions.rs",
         "src/http/handlers/sessions.rs",
         "src/http/handlers/users.rs",
         "src/http/handlers/welcome.rs",
-        "src/routes/web.rs",
+        "src/http/handlers/web",
         "tests/inertia.rs",
         "tests/csrf.rs",
         "tests/sessions.rs",
     ] {
-        assert!(root.join(kept).is_file(), "{kept} is part of the Axum backend");
+        assert!(!root.join(left_out).exists(), "{left_out} is web-only");
+    }
+    for kept in [
+        "src/routes/api.rs",
+        "src/routes/docs.rs",
+        "src/http/handlers/api/identity/users/handlers.rs",
+        "tests/health.rs",
+        "tests/openapi.rs",
+    ] {
+        assert!(root.join(kept).is_file(), "{kept} serves the API");
     }
     assert!(read("cleanstack.toml").contains("stack = \"api\"\n"));
+    assert!(
+        !read("Cargo.toml").contains("tower-sessions"),
+        "no session store without pages"
+    );
+    assert!(!read(".env.example").contains("APP_KEY"), "no session cookie to sign");
+    assert!(
+        !read("src/config.rs").contains("APP_KEY"),
+        "src/config.rs keeps APP_KEY with no session cookie to sign"
+    );
+    // `key:generate` only signs the full-stack session cookie, so wherever the
+    // API project still mentions it, the same line says it is full-stack only.
+    for file in ["README.md", "README.pt-BR.md", "src/main.rs", "src/console/mod.rs"] {
+        for line in read(file).lines() {
+            assert!(
+                !line.contains("key:generate") || line.contains("full-stack"),
+                "{file} mentions key:generate without saying full-stack: {line}"
+            );
+        }
+    }
+    assert!(
+        !read("src/http/registry.rs").contains("web_routes"),
+        "the registry wires only the API"
+    );
+    // No login route is registered anywhere: POST /login answers 404 (proved
+    // against the compiled project by the ignored test below).
+    for file in files(&root.join("src")) {
+        let Ok(text) = fs::read_to_string(&file) else { continue };
+        assert!(
+            !text.contains(".route(\"/login\""),
+            "{} registers a login route",
+            file.display()
+        );
+        assert!(
+            !text.contains("tower_sessions"),
+            "{} reaches for the session store",
+            file.display()
+        );
+    }
     let dockerfile = read("Dockerfile");
     assert!(
         !dockerfile.contains("node:"),
@@ -477,5 +544,175 @@ fn an_axum_api_project_leaves_the_frontend_out_and_keeps_the_backend() {
             "{} keeps a web marker",
             file.display()
         );
+    }
+
+    let refused = cleanstack(&root, &["g", "scaffold", "invoice", "-c", "billing", "--inertia"]);
+    assert!(!refused.status.success());
+    assert!(stderr(&refused).contains("serves only an API"), "{}", stderr(&refused));
+    assert!(!root.join("core/domain/src/billing").exists(), "nothing is written");
+}
+
+/// The generated Axum API project compiles and answers `POST /login` with 404:
+/// there is no session login to serve. Slow, so CI runs it apart.
+#[test]
+#[ignore = "creates and compiles a whole project"]
+fn a_new_axum_api_project_answers_404_on_post_login() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../references/axum");
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| workspace.join("target"), PathBuf::from);
+    let (_parent, root) = new_project_with("demo-axum-api", &["--framework", "axum", "--api"]);
+
+    fs::write(
+        root.join("tests/login_is_not_served.rs"),
+        "mod support;\n\nuse support::TestApp;\n\n#[tokio::test]\n\
+         async fn post_login_is_not_found() {\n    \
+         TestApp::without_database(\"testing\")\n        \
+         .post(\"/login\", None, serde_json::json!({}))\n        \
+         .await\n        .assert_not_found();\n}\n",
+    )
+    .unwrap();
+
+    let status = Command::new(env!("CARGO"))
+        .args(["test", "--test", "login_is_not_served"])
+        .current_dir(&root)
+        .env("CARGO_TARGET_DIR", &target)
+        .status()
+        .unwrap();
+    assert!(status.success(), "POST /login is not 404 in the generated API project");
+}
+
+/// The Axum twin of `a_new_project_passes_its_checks_and_keeps_passing_as_it_grows`
+/// (ADR 0008, phase 3): a full-stack project grows with pages (`--inertia` on the
+/// resource and the scaffold). Needs PostgreSQL and Redis for the generated suites
+/// to run for real: `TEST_DATABASE_URL` and `TEST_REDIS_URL` from the environment,
+/// as in the reference itself; without them those suites print that they skip.
+#[test]
+#[ignore = "creates and compiles a whole project"]
+fn a_new_axum_project_passes_its_checks_and_keeps_passing_as_it_grows() {
+    axum_passes_its_checks_and_keeps_passing_as_it_grows(false);
+}
+
+/// The same for an API-only Axum project (ADR 0006), whose generators make no pages.
+#[test]
+#[ignore = "creates and compiles a whole project"]
+fn a_new_axum_api_project_passes_its_checks_and_keeps_passing_as_it_grows() {
+    axum_passes_its_checks_and_keeps_passing_as_it_grows(true);
+}
+
+fn axum_passes_its_checks_and_keeps_passing_as_it_grows(api: bool) {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../references/axum");
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| workspace.join("target"), PathBuf::from);
+    let flags: &[&str] = if api {
+        &["--framework", "axum", "--api"]
+    } else {
+        &["--framework", "axum"]
+    };
+    let (_parent, root) = new_project_with("shop", flags);
+
+    let cargo = |args: &[&str]| {
+        let status = Command::new(env!("CARGO"))
+            .args(args)
+            .current_dir(&root)
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "cargo {args:?} failed in the new Axum project");
+    };
+    // The frontend checks run only where Node is at hand: the CLI's CI job does
+    // not promise it (the reference's own frontend job covers the foundation),
+    // so without npm this says so and the Rust checks still run in full.
+    let npm = |args: &[&str]| {
+        let status = Command::new("npm").args(args).current_dir(&root).status().unwrap();
+        assert!(status.success(), "npm {args:?} failed in the new Axum project");
+    };
+    let frontend = !api
+        && Command::new("npm")
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success());
+    if !api && !frontend {
+        eprintln!("skipping the frontend checks: npm is not available on this machine");
+    }
+
+    cargo(&["fmt", "--all", "--check"]);
+    cargo(&[
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]);
+    cargo(&["test", "--workspace"]);
+
+    // Installed before growing, as `new` tells the user to: the generators lay
+    // the pages they write out with the project's own formatter when it is there.
+    if frontend {
+        npm(&["ci", "--no-audit", "--no-fund"]);
+    }
+
+    for args in [
+        &[
+            "g",
+            "aggregate",
+            "invoice",
+            "-c",
+            "billing",
+            "number",
+            "total:int",
+            "paid:bool",
+            "due_on:date?",
+            "notes:text?",
+            "customer_id:uuid",
+        ][..],
+        &["g", "aggregate", "credit_note", "-c", "billing"],
+        &[
+            "g",
+            "aggregate",
+            "parcel",
+            "-c",
+            "shipping",
+            "--events",
+            "none",
+            "weight:int",
+            "fragile:bool?",
+        ],
+        &["g", "resource", "credit_note", "-c", "billing"],
+        &["g", "resource", "invoice", "-c", "billing"],
+        &["g", "resource", "parcel", "-c", "shipping", "--flat", "--inertia"],
+        &["g", "use-case", "approve_invoice", "-c", "billing"],
+        &["g", "use-case", "find_invoices", "-c", "billing", "--query"],
+        &[
+            "g",
+            "scaffold",
+            "carrier",
+            "-c",
+            "shipping",
+            "name",
+            "code:string?",
+            "active:bool",
+            "--inertia",
+        ],
+        &["g", "event", "invoice_paid", "-c", "billing"],
+        &["g", "event", "invoice_paid", "-c", "billing", "--version", "2"],
+        &["g", "consumer", "shipping", "--on", "billing.invoice_paid"],
+        &["g", "consumer", "shipping", "--on", "identity.user_removed"],
+    ] {
+        let args: Vec<&str> = args
+            .iter()
+            .copied()
+            .filter(|arg| !(api && *arg == "--inertia"))
+            .collect();
+        let output = cleanstack(&root, &args);
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+    }
+
+    cargo(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
+    cargo(&["test", "--workspace"]);
+
+    // The grown frontend, generated pages included, builds and type-checks.
+    if frontend {
+        npm(&["run", "build"]);
+        npm(&["run", "types:check"]);
     }
 }

@@ -4,8 +4,8 @@
 
 A aplicação de referência em Axum a partir da qual o cleanstack gera projetos, conforme a
 [ADR 0008](../laravel-rust/docs/adr/0008-axum-framework.pt-BR.md). A fase 2 (paridade só-API) está de pé,
-e as fatias da fase 3 até aqui — login por sessão, CSRF e as páginas Inertia com seu
-frontend — já entraram: a fundação do spike da fase 1 — configuração por `.env`, a conexão com o banco, um endpoint
+e a fase 3 — login por sessão, CSRF, as páginas Inertia com seu frontend e seus
+geradores — já entrou: a fundação do spike da fase 1 — configuração por `.env`, a conexão com o banco, um endpoint
 de health em `/api/health` e OpenAPI 3.1 com Swagger UI em `/docs` — agora tem o núcleo,
 `core/domain` e `core/application`, idêntico arquivo a arquivo ao da referência Laravel for
 Rust (um teste mantém isso), com o contexto `identity` e o contexto de exemplo `sales`, a
@@ -70,10 +70,12 @@ Redis (e, com `--profile app`, a imagem de produção como web, worker, schedule
 migrate único); o `Dockerfile` constrói uma imagem cujo comando escolhe o processo. Os
 geradores escrevem este formato: o `cleanstack g scaffold` e seus irmãos geram o núcleo
 compartilhado com adaptadores SeaORM, uma migration na crate `migration` e uma unidade
-`/api` por recurso, e o `cleanstack sync` reescreve os registries (roteamento do outbox,
-rotas `/api` e `API_ROUTES`, a lista de migrations, os jobs de consumer da fila) a partir
-das pastas. Gerar páginas (`g scaffold --inertia`) é a próxima fatia da fase 3 e
-ainda recusa com clareza; a entrega despacha jobs em vez de broadcasts.
+`/api` por recurso — com `--inertia`, também uma unidade `web/` com os handlers e rotas
+das páginas, as páginas React (Index, Create, Edit) e o teste delas, em paridade com os
+geradores do Laravel for Rust; a unidade de `users` acima é gerada assim — e o
+`cleanstack sync` reescreve os registries (roteamento do outbox, rotas `/api` e
+`API_ROUTES`, as unidades `web/` no `web_routes`, a lista de migrations, os jobs de
+consumer da fila) a partir das pastas. A entrega despacha jobs em vez de broadcasts.
 
 Dois comportamentos da borda merecem atenção. Sem `DATABASE_URL` (ou com o banco
 inalcançável na subida), a aplicação continua respondendo `/api/health` e `/api/version`, e
@@ -116,8 +118,10 @@ Rust alimenta o `cleanstack new`: a fundação mais o núcleo `identity`, sua in
 SeaORM, suas migrations, sua borda HTTP (usuários, tokens, versão, health, docs), seu
 console, fila, scheduler e seeders, os arquivos de contêiner, e o glossário e o mapa de
 contextos que os geradores mantêm em dia, sem o exemplo `sales`. Um projeto Axum
-full-stack também recebe o frontend (`package.json`, `resources/`, a configuração do
-Vite e do TypeScript, o favicon); o `--api` deixa esses arquivos de fora — e o estágio
-de frontend do `Dockerfile` junto — mantendo o mesmo backend, rotas das páginas
-incluídas, sem um frontend para servir. Os geradores `/api` funcionam nos dois; gerar
-páginas (`--inertia`) é a próxima fatia e ainda recusa.
+full-stack também recebe o backend das páginas e o frontend (`package.json`,
+`resources/`, a configuração do Vite e do TypeScript, o favicon); o `--api` é
+estritamente só-API, como um projeto Laravel for Rust: sem páginas, sem login por
+sessão nem CSRF, sem Inertia nem assets, sem `tower-sessions`, sem Node — o estágio de
+frontend do `Dockerfile` sai junto e o `POST /login` responde `404`. Os geradores
+`/api` funcionam nos dois; gerar páginas (`--inertia`) funciona num projeto full-stack
+e é recusado num `--api`.

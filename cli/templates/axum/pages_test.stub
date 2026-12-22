@@ -87,6 +87,21 @@ fn assert_redirects_to(response: &TestResponse, status: StatusCode, path: &str) 
     );
 }
 
+{{#required}}
+/// The `errors` prop a validation redirect flashed: a message string for
+/// every field named, as the form reads them.
+fn assert_errors(page: &Value, fields: &[&str]) {
+    for field in fields {
+        assert!(
+            page["props"]["errors"][field]
+                .as_str()
+                .is_some_and(|message| !message.is_empty()),
+            "an errors.{field} message: {page}"
+        );
+    }
+}
+
+{{/required}}
 /// The form pairs a browser submits, as the Inertia client sends them: every
 /// value a string, a checked checkbox `"on"`.
 fn form(pairs: &[(&str, &str)]) -> Value {
@@ -111,6 +126,24 @@ async fn {{aggregates}}_are_listed_created_edited_and_deleted_from_their_pages()
         &inertia_get(&app, "/{{url}}/create", &cookie).await,
         "{{page}}/Create",
     );
+{{#required}}
+    // An invalid store with no referer to go back to still lands on the
+    // create form, with the errors prop the form reads.
+    let response = inertia_request(
+        &app,
+        Method::POST,
+        "/{{url}}",
+        Some(form(&[])),
+        &auth,
+    )
+    .await;
+    assert_redirects_to(&response, StatusCode::SEE_OTHER, "/{{url}}/create");
+    let page = assert_page(
+        &inertia_get(&app, "/{{url}}/create", &cookie).await,
+        "{{page}}/Create",
+    );
+    assert_errors(&page, &[{{required_fields}}]);
+{{/required}}
     let response = inertia_request(
         &app,
         Method::POST,
@@ -135,6 +168,29 @@ async fn {{aggregates}}_are_listed_created_edited_and_deleted_from_their_pages()
         "{{page}}/Edit",
     );
     assert_eq!(page["props"]["{{aggregate}}"]["version"], 1, "page object: {page}");
+{{#required}}
+
+    // An invalid update with no referer to go back to still lands on the
+    // edit form, with the errors prop the form reads.
+    let response = inertia_request(
+        &app,
+        Method::PUT,
+        &format!("/{{url}}/{id}"),
+        Some(form(&[])),
+        &auth,
+    )
+    .await;
+    assert_redirects_to(
+        &response,
+        StatusCode::SEE_OTHER,
+        &format!("/{{url}}/{id}/edit"),
+    );
+    let page = assert_page(
+        &inertia_get(&app, &format!("/{{url}}/{id}/edit"), &cookie).await,
+        "{{page}}/Edit",
+    );
+    assert_errors(&page, &[{{required_fields}}]);
+{{/required}}
 
     let response = inertia_request(
         &app,

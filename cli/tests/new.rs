@@ -425,17 +425,31 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
     assert!(read("docs/glossary.md").contains("## Billing context"));
     assert!(read("docs/context-map.md").contains("`billing.invoice_created`"));
 
-    // Generating pages is the next slice of phase 3, refused clearly.
+    // Pages generate in a full-stack Axum project (ADR 0008, phase 3): a web unit,
+    // the React pages and their test, registered for sync.
     let output = cleanstack(&root, &["g", "scaffold", "parcel", "-c", "shipping", "--inertia"]);
-    assert!(!output.status.success());
-    assert!(stderr(&output).contains("phase 3 of ADR 0008"), "{}", stderr(&output));
+    assert!(output.status.success(), "{}", stderr(&output));
+    for generated in [
+        "src/http/handlers/web/shipping/parcels/handlers.rs",
+        "src/http/handlers/web/shipping/parcels/routes.rs",
+        "resources/js/pages/Shipping/Parcels/Index.tsx",
+        "resources/js/pages/Shipping/Parcels/Create.tsx",
+        "resources/js/pages/Shipping/Parcels/Edit.tsx",
+        "tests/parcels_pages.rs",
+    ] {
+        assert!(root.join(generated).is_file(), "{generated} is generated");
+    }
+    assert!(read("src/http/registry.rs").contains("pub fn web_routes("));
+    assert!(read("src/http/registry.rs").contains("web::shipping::parcels::routes::routes()"));
 }
 
 #[test]
-fn an_axum_api_project_leaves_the_frontend_out_and_keeps_the_backend() {
+fn an_axum_api_project_leaves_the_web_out() {
     let (_parent, root) = new_project_with("demo-axum-api", &["--framework", "axum", "--api"]);
     let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
 
+    // Strictly API-only, as in the Laravel-Rust reference (ADR 0006): no frontend,
+    // no pages' backend, no sessions, CSRF, Inertia or asset serving.
     for left_out in [
         "package.json",
         "package-lock.json",
@@ -443,25 +457,55 @@ fn an_axum_api_project_leaves_the_frontend_out_and_keeps_the_backend() {
         "tsconfig.json",
         "resources",
         "public",
-    ] {
-        assert!(!root.join(left_out).exists(), "{left_out} is frontend-only");
-    }
-    // The backend is the full-stack one, pages' routes included, as the session and
-    // CSRF slices shipped it: only the frontend files stay out.
-    for kept in [
+        "src/routes/web.rs",
         "src/http/inertia.rs",
         "src/http/assets.rs",
+        "src/http/csrf.rs",
+        "src/http/sessions.rs",
         "src/http/handlers/sessions.rs",
         "src/http/handlers/users.rs",
         "src/http/handlers/welcome.rs",
-        "src/routes/web.rs",
+        "src/http/handlers/web",
         "tests/inertia.rs",
         "tests/csrf.rs",
         "tests/sessions.rs",
     ] {
-        assert!(root.join(kept).is_file(), "{kept} is part of the Axum backend");
+        assert!(!root.join(left_out).exists(), "{left_out} is web-only");
+    }
+    for kept in [
+        "src/routes/api.rs",
+        "src/routes/docs.rs",
+        "src/http/handlers/api/identity/users/handlers.rs",
+        "tests/health.rs",
+        "tests/openapi.rs",
+    ] {
+        assert!(root.join(kept).is_file(), "{kept} serves the API");
     }
     assert!(read("cleanstack.toml").contains("stack = \"api\"\n"));
+    assert!(
+        !read("Cargo.toml").contains("tower-sessions"),
+        "no session store without pages"
+    );
+    assert!(!read(".env.example").contains("APP_KEY"), "no session cookie to sign");
+    assert!(
+        !read("src/http/registry.rs").contains("web_routes"),
+        "the registry wires only the API"
+    );
+    // No login route is registered anywhere: POST /login answers 404 (proved
+    // against the compiled project by the ignored test below).
+    for file in files(&root.join("src")) {
+        let Ok(text) = fs::read_to_string(&file) else { continue };
+        assert!(
+            !text.contains(".route(\"/login\""),
+            "{} registers a login route",
+            file.display()
+        );
+        assert!(
+            !text.contains("tower_sessions"),
+            "{} reaches for the session store",
+            file.display()
+        );
+    }
     let dockerfile = read("Dockerfile");
     assert!(
         !dockerfile.contains("node:"),
@@ -478,4 +522,37 @@ fn an_axum_api_project_leaves_the_frontend_out_and_keeps_the_backend() {
             file.display()
         );
     }
+
+    let refused = cleanstack(&root, &["g", "scaffold", "invoice", "-c", "billing", "--inertia"]);
+    assert!(!refused.status.success());
+    assert!(stderr(&refused).contains("serves only an API"), "{}", stderr(&refused));
+    assert!(!root.join("core/domain/src/billing").exists(), "nothing is written");
+}
+
+/// The generated Axum API project compiles and answers `POST /login` with 404:
+/// there is no session login to serve. Slow, so CI runs it apart.
+#[test]
+#[ignore = "creates and compiles a whole project"]
+fn a_new_axum_api_project_answers_404_on_post_login() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../references/axum");
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| workspace.join("target"), PathBuf::from);
+    let (_parent, root) = new_project_with("demo-axum-api", &["--framework", "axum", "--api"]);
+
+    fs::write(
+        root.join("tests/login_is_not_served.rs"),
+        "mod support;\n\nuse support::TestApp;\n\n#[tokio::test]\n\
+         async fn post_login_is_not_found() {\n    \
+         TestApp::without_database(\"testing\")\n        \
+         .post(\"/login\", None, serde_json::json!({}))\n        \
+         .await\n        .assert_not_found();\n}\n",
+    )
+    .unwrap();
+
+    let status = Command::new(env!("CARGO"))
+        .args(["test", "--test", "login_is_not_served"])
+        .current_dir(&root)
+        .env("CARGO_TARGET_DIR", &target)
+        .status()
+        .unwrap();
+    assert!(status.success(), "POST /login is not 404 in the generated API project");
 }

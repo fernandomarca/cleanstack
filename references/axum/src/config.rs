@@ -1,7 +1,7 @@
 //! Configuration from the environment, loaded from `.env` when present (ADR 0008).
 //! The names mirror the Laravel for Rust reference's `.env.example` where the two
 //! frameworks share a setting, so an operator moving between them reads the same
-//! file: `APP_KEY`, `DATABASE_URL`, `REDIS_URL`, `QUEUE_CONNECTION`, `MAIL_*`.
+//! file: `DATABASE_URL`, `REDIS_URL`, `QUEUE_CONNECTION`, `MAIL_*`.
 
 use std::env;
 use std::net::SocketAddr;

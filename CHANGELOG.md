@@ -25,8 +25,8 @@ To install a given version, add it, such as `--version 0.2.0`.
   Rust: an API-only Axum project has no pages, no session login or CSRF, no Inertia or
   assets, no `tower-sessions` and no Node, and `POST /login` answers `404`;
   `--inertia` in an API-only project is refused on both frameworks. Full-stack Axum
-  projects are unchanged, and `describe_project` reports the `inertia` capability for
-  every full-stack project.
+  projects keep the same pages, frontend and behaviour, and `describe_project` reports
+  the `inertia` capability for every full-stack project.
 
 - Axum projects gain the Inertia pages and their frontend, at parity with the Laravel
   for Rust reference: `Welcome` at `/`, `Auth/Login`, the `Users` screens behind the

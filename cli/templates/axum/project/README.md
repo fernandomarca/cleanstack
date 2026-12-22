@@ -16,9 +16,9 @@ served by the Axum edge itself — on the same core a Laravel for Rust project g
 (the ambient unit of work, the transactional outbox, the idempotent inbox), migrations in
 Rust in the `migration` crate, and the HTTP edge in `src/http/` with the composition root
 in `src/use_cases/`. One binary runs every process, with the reference's command names:
-`cargo run -- key:generate` (writes a fresh `APP_KEY` into `.env`), `migrate`, `db:seed`,
-`user:token <email>`, `outbox:relay`, `outbox:retry`,
-`outbox:prune`, `queue:work` (typed jobs on apalis with Redis: the outbox relay, the
+`cargo run -- key:generate` (full-stack only: writes a fresh `APP_KEY` into `.env`),
+`migrate`, `db:seed`, `user:token <email>`, `outbox:relay`, `outbox:retry`, `outbox:prune`,
+`queue:work` (typed jobs on apalis with Redis: the outbox relay, the
 welcome email through lettre or the log driver, the audit listeners) and `schedule:work`
 (relay every minute, prune daily). Grow it with the generators —
 `cleanstack g context <context>`, `cleanstack g scaffold <aggregate> -c <context>`,
@@ -37,7 +37,7 @@ refused there.
 
 ```shell
 cp .env.example .env   # DATABASE_URL and REDIS_URL match compose.yaml
-cargo run -- key:generate   # writes a fresh APP_KEY into .env
+cargo run -- key:generate   # full-stack only: writes a fresh APP_KEY into .env
 docker compose up -d   # PostgreSQL and Redis
 cargo run -- migrate && cargo run -- db:seed
 npm install && npm run build   # full-stack only: the frontend, served from public/build

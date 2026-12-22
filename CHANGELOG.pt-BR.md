@@ -25,8 +25,9 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
   `--api` fica estrito no Axum, como já era no Laravel for Rust: um projeto Axum
   só-API não tem páginas, login por sessão nem CSRF, Inertia nem assets, nem
   `tower-sessions` nem Node, e o `POST /login` responde `404`; o `--inertia` num
-  projeto só-API é recusado nos dois frameworks. Projetos Axum full-stack não mudam, e
-  o `describe_project` informa a capability `inertia` para todo projeto full-stack.
+  projeto só-API é recusado nos dois frameworks. Projetos Axum full-stack mantêm as
+  mesmas páginas, o mesmo frontend e o mesmo comportamento, e o `describe_project`
+  informa a capability `inertia` para todo projeto full-stack.
 
 - Projetos Axum ganham as páginas Inertia e seu frontend, em paridade com a referência
   Laravel for Rust: `Welcome` em `/`, `Auth/Login`, as telas de `Users` atrás da sessão

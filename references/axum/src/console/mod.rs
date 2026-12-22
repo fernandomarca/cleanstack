@@ -1,9 +1,9 @@
 //! The console: one binary, several processes (ADR 0008). With no subcommand the
-//! binary serves HTTP; with one it runs that command and exits — `key:generate`,
-//! `migrate`, `db:seed`, `user:token`, the `outbox:*` commands, `queue:work` and
-//! `schedule:work`, with the Laravel for Rust reference's names and arguments, so
-//! the same operations runbook works on either framework. `list` prints the help,
-//! as `laravel list` does.
+//! binary serves HTTP; with one it runs that command and exits —
+//! `key:generate` (full-stack only), `migrate`, `db:seed`, `user:token`, the
+//! `outbox:*` commands, `queue:work` and `schedule:work`, with the Laravel for Rust
+//! reference's names and arguments, so the same operations runbook works on either
+//! framework. `list` prints the help, as `laravel list` does.
 
 mod api_tokens;
 // cleanstack:web:start

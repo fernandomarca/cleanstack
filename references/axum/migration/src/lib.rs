@@ -2,7 +2,7 @@
 //! named and sequenced like the Laravel for Rust reference's `database/migrations/`, so the
 //! two references grow the same schema. The framework tables that reference carries for its
 //! cache, its queue and its sessions have no counterpart here (ADR 0008): the queue lives
-//! in Redis, and the sessions bring their own store in phase 3.
+//! in Redis, and so do a full-stack project's sessions (tower-sessions).
 //!
 //! The console's `migrate` and `migrate:rollback` commands call the migrator through
 //! `migrate` and `rollback` below, which is also how the test suites build their scratch

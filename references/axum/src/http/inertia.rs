@@ -293,18 +293,29 @@ impl Inertia {
     /// Where a redirect back goes: the page the form was on, from the
     /// referer the browser sent (its path alone — a referer naming another
     /// host still only ever sends the browser to a path here), or the form
-    /// the route belongs to when no referer arrived.
+    /// the route belongs to when no referer arrived, by the method and the
+    /// path's shape alone, whatever the resource: a store (`POST /{r}`)
+    /// goes back to its create form, an update (`PUT`/`PATCH /{r}/{id}`) to
+    /// its edit form, and anything else — the login form, a visit — to
+    /// itself.
     fn redirect_back_location(&self, path: &str) -> String {
         if let Some(location) = self.referer.as_deref().and_then(referer_path) {
             return location;
         }
-        match path {
-            "/login" => "/login".to_owned(),
-            "/users" if !matches!(self.method, Method::GET | Method::HEAD) => "/users/create".to_owned(),
-            _ if path.starts_with("/users/") && !matches!(self.method, Method::GET | Method::HEAD) => {
-                format!("{path}/edit")
-            }
-            _ => path.to_owned(),
+        if path == "/login" || matches!(self.method, Method::GET | Method::HEAD) {
+            return path.to_owned();
+        }
+        let segments: Vec<&str> = path
+            .strip_prefix('/')
+            .map(|rest| rest.split('/').collect())
+            .unwrap_or_default();
+        let resource_path = !segments.is_empty() && segments.iter().all(|segment| !segment.is_empty());
+        if resource_path && self.method == Method::POST && segments.len() == 1 {
+            format!("{path}/create")
+        } else if resource_path && matches!(self.method, Method::PUT | Method::PATCH) && segments.len() == 2 {
+            format!("{path}/edit")
+        } else {
+            path.to_owned()
         }
     }
 }
@@ -571,6 +582,11 @@ mod tests {
         Inertia::from_parts(Method::GET, "/users".to_owned(), &map, None)
     }
 
+    /// A visit with no referer, as a client that sent none makes it.
+    fn visit_without_referer(method: Method) -> Inertia {
+        Inertia::from_parts(method, "/products".to_owned(), &HeaderMap::new(), None)
+    }
+
     fn props() -> Map<String, Value> {
         let mut props = Map::new();
         props.insert("users".to_owned(), json!([]));
@@ -672,6 +688,50 @@ mod tests {
             visit.redirect_back_location("/users"),
             "/users",
             "a visit re-reads itself"
+        );
+    }
+
+    #[test]
+    fn a_redirect_back_without_a_referer_finds_any_resources_form() {
+        // Not just the reference's own users: the form follows from the
+        // method and the path's shape, whatever the resource is called.
+        let store = visit_without_referer(Method::POST);
+        assert_eq!(store.redirect_back_location("/products"), "/products/create");
+        assert_eq!(
+            store.redirect_back_location("/login"),
+            "/login",
+            "the login form is its own page"
+        );
+        assert_eq!(
+            store.redirect_back_location("/products/42"),
+            "/products/42",
+            "a store is one segment"
+        );
+
+        for method in [Method::PUT, Method::PATCH] {
+            let update = visit_without_referer(method);
+            assert_eq!(update.redirect_back_location("/products/42"), "/products/42/edit");
+            assert_eq!(
+                update.redirect_back_location("/products"),
+                "/products",
+                "an update names the record"
+            );
+            assert_eq!(
+                update.redirect_back_location("/products/42/edit"),
+                "/products/42/edit",
+                "deeper than the record is no update"
+            );
+        }
+
+        let visit = visit_without_referer(Method::GET);
+        assert_eq!(visit.redirect_back_location("/products"), "/products");
+        assert_eq!(visit.redirect_back_location("/products/42"), "/products/42");
+
+        let destroy = visit_without_referer(Method::DELETE);
+        assert_eq!(
+            destroy.redirect_back_location("/products/42"),
+            "/products/42",
+            "only a store or an update has a form to go back to"
         );
     }
 

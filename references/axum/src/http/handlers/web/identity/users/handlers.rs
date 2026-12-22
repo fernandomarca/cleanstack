@@ -1,5 +1,4 @@
-//! The web user pages, the counterpart of the reference's
-//! `http::handlers::users`: the same use cases the `/api` units call,
+//! The web user pages: the same use cases the `/api` units call,
 //! rendered as Inertia pages for the signed-in session and redirected
 //! `303` back to the index after a mutation, flashing the reference's
 //! toast for the index to show once. A validation failure redirects back
@@ -21,7 +20,7 @@ use crate::http::errors::{HttpError, OrHttp};
 use crate::http::handlers::api::identity::users::handlers::{ChangedUser, NewUser, UserFilters};
 use crate::http::inertia::{self, Inertia, redirect_after_mutation};
 use crate::http::pagination::{PaginatedResponse, current_page};
-use crate::http::validation::{Validated, ValidatedQuery};
+use crate::http::validation::{ValidatedForm, ValidatedQuery};
 use crate::use_cases;
 
 const PER_PAGE: u64 = 10;
@@ -71,7 +70,7 @@ pub async fn store(
     State(state): State<AppState>,
     SessionUser(user): SessionUser,
     session: Session,
-    Validated(input): Validated<NewUser>,
+    ValidatedForm(input): ValidatedForm<NewUser>,
 ) -> Result<Response, HttpError> {
     let db = state.require_db()?;
     let registered = use_cases::identity::register_user(db)
@@ -105,7 +104,7 @@ pub async fn update(
     SessionUser(user): SessionUser,
     session: Session,
     ResourceId(id): ResourceId,
-    Validated(input): Validated<ChangedUser>,
+    ValidatedForm(input): ValidatedForm<ChangedUser>,
 ) -> Result<Response, HttpError> {
     let db = state.require_db()?;
     let updated = use_cases::identity::update_user(db)

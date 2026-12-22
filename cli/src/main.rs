@@ -42,11 +42,11 @@ enum Command {
         /// current directory, when empty, with that directory's name. Asked for when left out in a
         /// terminal.
         name: Option<String>,
-        /// Only an API: no frontend toolchain (and, on Laravel for Rust, no pages or session login).
+        /// Only an API: no pages, session login or frontend toolchain, on either framework (ADR 0006).
         #[arg(long)]
         api: bool,
         /// The framework to build on: `laravel-rust` (the default) or `axum` (ADR 0008; the
-        /// same core and `/api` generators, and Inertia pages; generating pages is the next slice).
+        /// same core and generators, session login and Inertia pages included).
         #[arg(long, default_value = "laravel-rust", value_parser = ["laravel-rust", "axum"])]
         framework: String,
     },

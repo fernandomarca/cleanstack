@@ -376,7 +376,7 @@ fn an_axum_project_reports_its_framework_and_generates_through_the_tools() {
     assert!(capabilities.iter().any(|capability| capability == "scaffold"));
     assert!(
         !capabilities.iter().any(|capability| capability == "inertia"),
-        "Axum pages are phase 3: {}",
+        "an API project has no pages: {}",
         project["capabilities"]
     );
 
@@ -399,6 +399,36 @@ fn an_axum_project_reports_its_framework_and_generates_through_the_tools() {
         "scaffold",
         json!({ "name": "parcel", "context": "shipping", "inertia": true }),
     );
-    assert!(refused.contains("phase 3 of ADR 0008"), "{refused}");
+    assert!(refused.contains("serves only an API"), "{refused}");
+    client.close();
+}
+
+#[test]
+fn an_axum_full_stack_project_reports_inertia_and_generates_pages_through_the_tools() {
+    let parent = new_project("shop", &["--framework", "axum"]);
+    let root = parent.path().join("shop");
+    let mut client = Client::start(&root);
+
+    let project = client.call("describe_project", json!({}));
+    assert_eq!(project["framework"], "axum");
+    assert_eq!(project["stack"], "full");
+    let capabilities = project["capabilities"].as_array().unwrap();
+    assert!(
+        capabilities.iter().any(|capability| capability == "inertia"),
+        "a full-stack Axum project has pages: {}",
+        project["capabilities"]
+    );
+
+    client.call(
+        "scaffold",
+        json!({ "name": "invoice", "context": "billing", "fields": ["number"], "inertia": true }),
+    );
+    for generated in [
+        "src/http/handlers/web/billing/invoices/routes.rs",
+        "resources/js/pages/Billing/Invoices/Index.tsx",
+        "tests/invoices_pages.rs",
+    ] {
+        assert!(root.join(generated).is_file(), "{generated} is generated");
+    }
     client.close();
 }

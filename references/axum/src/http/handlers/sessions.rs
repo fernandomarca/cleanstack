@@ -38,7 +38,7 @@ use crate::http::errors::HttpError;
 use crate::http::handlers::api::tokens::PeerIp;
 use crate::http::inertia::{Inertia, redirect_after_mutation};
 use crate::http::sessions::USER_ID_KEY;
-use crate::http::validation::{Input, Validated, trim};
+use crate::http::validation::{Input, ValidatedForm, trim};
 
 /// The credentials to sign in with.
 #[derive(Deserialize, Validate)]
@@ -88,7 +88,7 @@ pub async fn store(
     PeerIp(ip): PeerIp,
     session: Session,
     inertia: Inertia,
-    Validated(input): Validated<Login>,
+    ValidatedForm(input): ValidatedForm<Login>,
 ) -> Result<Response, HttpError> {
     let db = state.require_db()?;
     if !state.config.sessions_configured() {

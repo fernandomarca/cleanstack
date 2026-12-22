@@ -52,6 +52,7 @@ impl HttpError {
         }
     }
 
+    // cleanstack:web:start
     /// The session endpoints outside `local` and `testing` while no `APP_KEY` is
     /// configured: sessions stay off, explicitly, rather than sign their cookie
     /// with a weak or ephemeral key (see `Config::app_key`).
@@ -73,6 +74,8 @@ impl HttpError {
             message: "Page Expired.".to_owned(),
         }
     }
+
+    // cleanstack:web:end
 
     /// An infrastructure failure: logged with its cause, answered without it.
     pub fn internal(source: impl std::fmt::Display) -> Self {

@@ -15,6 +15,20 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
 
 ### Adicionado
 
+- Projetos Axum chegam à paridade full-stack com a referência Laravel for Rust: os
+  geradores de páginas funcionam lá também — o `cleanstack g scaffold --inertia` e o
+  `g resource --inertia` escrevem uma unidade `web/` com os handlers e rotas das
+  páginas, as páginas React (Index, Create, Edit, dos stubs de página que os dois
+  frameworks agora compartilham) e o teste delas, flat ou com contexto — e o
+  `cleanstack sync` registra as unidades `web/` no `web_routes` do registry HTTP, por
+  onde as próprias páginas de `users` da referência agora passam. Ao mesmo tempo, o
+  `--api` fica estrito no Axum, como já era no Laravel for Rust: um projeto Axum
+  só-API não tem páginas, login por sessão nem CSRF, Inertia nem assets, nem
+  `tower-sessions` nem Node, e o `POST /login` responde `404`; o `--inertia` num
+  projeto só-API é recusado nos dois frameworks. Projetos Axum full-stack mantêm as
+  mesmas páginas, o mesmo frontend e o mesmo comportamento, e o `describe_project`
+  informa a capability `inertia` para todo projeto full-stack.
+
 - Projetos Axum ganham as páginas Inertia e seu frontend, em paridade com a referência
   Laravel for Rust: `Welcome` em `/`, `Auth/Login`, as telas de `Users` atrás da sessão
   e `Error` para um `403`/`404`/`500` web, renderizadas por um adaptador Inertia no
@@ -30,10 +44,9 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
   `Dockerfile` constrói os assets dentro da imagem única, sem processo Node em
   produção (sem SSR nem realtime ainda). O CSRF agora também protege a `/api` no estilo
   Sanctum: uma mutação autenticada pelo cookie de sessão precisa ecoar o token, um
-  token bearer é isento. O `cleanstack new --framework axum` escreve o frontend em
-  projetos full-stack; o `--api` deixa os arquivos do frontend (e o estágio de frontend
-  do Dockerfile) de fora, mantendo o mesmo backend. Gerar páginas
-  (`g scaffold --inertia`) é a próxima fatia e ainda recusa no Axum.
+  token bearer é isento. O `cleanstack new --framework axum` escreve as páginas e o
+  frontend delas em projetos full-stack; um projeto `--api` não recebe nada da metade
+  web (ver a entrada de paridade acima).
 
 - Projetos Axum ganham proteção CSRF nas rotas web, como no grupo web do Laravel:
   o `GET /login` emite o token da sessão no cookie `XSRF-TOKEN` (legível por
@@ -82,9 +95,9 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
   as versões em inglês) em dia, e o `cleanstack sync` reescreve os registries a partir
   das pastas — roteamento do outbox, os consumers de cada contexto, os jobs de consumer
   da fila, a lista de migrations, e o registry HTTP com `API_ROUTES` e o merge do
-  OpenAPI. Gerar páginas (`--inertia`) é a última fatia da fase 3 da ADR 0008 e é
-  recusado com uma mensagem dizendo isso; os geradores `/api` funcionam em projetos
-  Axum full-stack e `--api`. O `describe_project` (MCP) informa o `framework` e as
+  OpenAPI. Gerar páginas (`--inertia`) funciona em projetos Axum full-stack e é
+  recusado nos `--api`, e os geradores `/api` funcionam nos dois (ver a entrada de
+  paridade acima). O `describe_project` (MCP) informa o `framework` e as
   `capabilities` do projeto. Sem a flag, os projetos continuam em Laravel for Rust, sem
   mudança.
 

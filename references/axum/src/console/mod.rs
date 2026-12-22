@@ -1,12 +1,14 @@
 //! The console: one binary, several processes (ADR 0008). With no subcommand the
-//! binary serves HTTP; with one it runs that command and exits — `key:generate`,
-//! `migrate`, `db:seed`, `user:token`, the `outbox:*` commands, `queue:work` and
-//! `schedule:work`, with the Laravel for Rust reference's names and arguments, so
-//! the same operations runbook works on either framework. `list` prints the help,
-//! as `laravel list` does.
+//! binary serves HTTP; with one it runs that command and exits —
+//! `key:generate` (full-stack only), `migrate`, `db:seed`, `user:token`, the
+//! `outbox:*` commands, `queue:work` and `schedule:work`, with the Laravel for Rust
+//! reference's names and arguments, so the same operations runbook works on either
+//! framework. `list` prints the help, as `laravel list` does.
 
 mod api_tokens;
+// cleanstack:web:start
 mod key_generate;
+// cleanstack:web:end
 mod outbox;
 pub mod schedule;
 
@@ -37,9 +39,11 @@ pub struct Cli {
 /// The console commands. Names with a colon are the reference's, spelled out.
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    // cleanstack:web:start
     /// Generate a new APP_KEY and write it to .env
     #[command(name = "key:generate")]
     KeyGenerate,
+    // cleanstack:web:end
     /// Run the database migrations
     Migrate {
         /// Run without asking, as a deploy does; accepted for the reference's sake,
@@ -139,7 +143,9 @@ pub async fn execute(config: &Config, command: Command) -> Outcome {
             stdout: Cli::command().render_long_help().to_string(),
             stderr: String::new(),
         },
+        // cleanstack:web:start
         Command::KeyGenerate => key_generate::generate(),
+        // cleanstack:web:end
         Command::QueueWork => work_queue(config, shutdown_signal()).await,
         Command::ScheduleWork => work_schedule(config, shutdown_signal()).await,
         command => {
@@ -164,7 +170,9 @@ pub async fn execute(config: &Config, command: Command) -> Outcome {
                 Command::OutboxRelay { limit } => outbox::relay(config, &db, limit).await,
                 Command::OutboxRetry { id } => outbox::retry(config, &db, id).await,
                 Command::OutboxPrune { days } => outbox::prune(&db, days).await,
+                // cleanstack:web:start api=console_unreachable
                 Command::KeyGenerate | Command::QueueWork | Command::ScheduleWork | Command::List => {
+                    // cleanstack:web:end
                     unreachable!("the commands that need no database returned above")
                 }
             }

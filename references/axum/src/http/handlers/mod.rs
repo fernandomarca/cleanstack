@@ -1,5 +1,7 @@
 pub mod api;
 pub mod health;
+// cleanstack:web:start
 pub mod sessions;
-pub mod users;
+pub mod web;
 pub mod welcome;
+// cleanstack:web:end

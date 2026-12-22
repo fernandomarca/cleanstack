@@ -1084,32 +1084,188 @@ fn an_axum_aggregate_may_keep_its_events_out_of_the_outbox_and_joins_an_existing
 }
 
 #[test]
-fn axum_page_generation_is_refused_until_the_next_slice_of_phase_3_but_the_api_generates_in_a_full_stack_project() {
-    for stack in ["api", "full"] {
-        let project = axum_project(stack);
-        let root = project.path();
+fn axum_inertia_adds_the_pages_a_web_unit_and_their_test() {
+    let project = axum_project("full");
+    let root = project.path();
 
-        let refused = cleanstack(root, &["g", "scaffold", "invoice", "-c", "billing", "--inertia"]);
-        assert!(!refused.status.success(), "{stack}");
-        assert!(
-            stderr(&refused).contains("phase 3 of ADR 0008"),
-            "{stack}: {}",
-            stderr(&refused)
-        );
-        assert!(
-            !root.join("core/domain/src/billing").exists(),
-            "{stack}: nothing was written"
-        );
+    succeeds(
+        root,
+        &[
+            "g",
+            "scaffold",
+            "invoice",
+            "-c",
+            "billing",
+            "number",
+            "paid:bool",
+            "--inertia",
+        ],
+    );
 
-        // Without pages, the same scaffold works whatever the stack records: an Axum
-        // full-stack project starts from the API foundation until phase 3.
-        succeeds(root, &["g", "scaffold", "invoice", "-c", "billing"]);
+    // The API unit is still generated, and the pages get a web unit beside it.
+    assert!(
+        root.join("src/http/handlers/api/billing/invoices/handlers.rs")
+            .is_file()
+    );
+    let unit = "src/http/handlers/web/billing/invoices";
+    for file in ["mod.rs", "handlers.rs", "routes.rs"] {
+        assert!(root.join(format!("{unit}/{file}")).is_file(), "{unit}/{file}");
+    }
+    let handlers = read(root, &format!("{unit}/handlers.rs"));
+    assert!(handlers.contains("\"Billing/Invoices/Index\""), "{handlers}");
+    assert!(handlers.contains("\"Billing/Invoices/Create\""), "{handlers}");
+    assert!(handlers.contains("\"Billing/Invoices/Edit\""), "{handlers}");
+    let routes = read(root, &format!("{unit}/routes.rs"));
+    assert!(routes.contains("\"/invoices\""), "{routes}");
+    assert!(routes.contains("\"/invoices/create\""), "{routes}");
+    assert!(routes.contains("\"/invoices/{invoice}/edit\""), "{routes}");
+    assert!(routes.contains("handlers::edit"), "{routes}");
+
+    for page in ["Index", "Create", "Edit"] {
         assert!(
-            root.join("src/http/handlers/api/billing/invoices/handlers.rs")
+            root.join(format!("resources/js/pages/Billing/Invoices/{page}.tsx"))
                 .is_file(),
-            "{stack}"
+            "{page}.tsx"
         );
     }
+    let edit = read(root, "resources/js/pages/Billing/Invoices/Edit.tsx");
+    assert!(
+        edit.contains("defaultChecked={invoice.paid}") && edit.contains("function Checkbox("),
+        "{edit}"
+    );
+    let pages_test = read(root, "tests/invoices_pages.rs");
+    assert!(pages_test.contains("Billing/Invoices/Index"), "{pages_test}");
+    assert!(pages_test.contains("(\"paid\", \"on\")"), "{pages_test}");
+
+    assert_eq!(count(root, "src/http/handlers/mod.rs", "pub mod web;"), 1);
+    let registry = read(root, HTTP_REGISTRY);
+    assert!(registry.contains("pub fn web_routes("), "{registry}");
+    assert!(
+        registry.contains("web::billing::invoices::routes::routes()"),
+        "{registry}"
+    );
+}
+
+#[test]
+fn axum_inertia_works_for_a_resource_with_a_context_and_flat() {
+    let project = axum_project("full");
+    let root = project.path();
+
+    succeeds(root, &["g", "aggregate", "credit_note", "-c", "billing"]);
+    succeeds(root, &["g", "resource", "credit_note", "-c", "billing", "--inertia"]);
+    assert!(
+        root.join("src/http/handlers/web/billing/credit_notes/routes.rs")
+            .is_file()
+    );
+    assert!(root.join("resources/js/pages/Billing/CreditNotes/Index.tsx").is_file());
+    assert!(root.join("tests/credit_notes_pages.rs").is_file());
+    assert!(read(root, HTTP_REGISTRY).contains("web::billing::credit_notes::routes::routes()"));
+
+    succeeds(root, &["g", "aggregate", "parcel", "-c", "shipping"]);
+    succeeds(
+        root,
+        &["g", "resource", "parcel", "-c", "shipping", "--flat", "--inertia"],
+    );
+    assert!(
+        root.join("src/http/handlers/web/parcels/routes.rs").is_file(),
+        "a flat resource lives directly under web"
+    );
+    assert!(
+        root.join("resources/js/pages/Parcels/Index.tsx").is_file(),
+        "and its pages directly under pages"
+    );
+    assert!(root.join("tests/parcels_pages.rs").is_file());
+    assert!(read(root, HTTP_REGISTRY).contains("web::parcels::routes::routes()"));
+}
+
+#[test]
+fn axum_inertia_is_refused_in_an_api_project_and_nothing_is_written() {
+    let project = axum_project("api");
+    let root = project.path();
+
+    let refused = cleanstack(root, &["g", "scaffold", "invoice", "-c", "billing", "--inertia"]);
+    assert!(!refused.status.success());
+    assert!(stderr(&refused).contains("serves only an API"), "{}", stderr(&refused));
+    assert!(!root.join("core/domain/src/billing").exists(), "nothing was written");
+
+    succeeds(root, &["g", "aggregate", "invoice", "-c", "billing"]);
+    let refused = cleanstack(root, &["g", "resource", "invoice", "-c", "billing", "--inertia"]);
+    assert!(!refused.status.success());
+    assert!(stderr(&refused).contains("serves only an API"), "{}", stderr(&refused));
+    assert!(!root.join("src/http/handlers/web").exists(), "nothing was written");
+
+    // Without pages, the same scaffold still works in an API project.
+    succeeds(root, &["g", "scaffold", "parcel", "-c", "shipping"]);
+    assert!(
+        root.join("src/http/handlers/api/shipping/parcels/handlers.rs")
+            .is_file()
+    );
+}
+
+#[test]
+fn axum_sync_registers_a_web_unit_written_by_hand_and_forgets_a_removed_one() {
+    let project = axum_project("full");
+    let root = project.path();
+    write(
+        root,
+        "src/http/handlers/web/billing/invoices/handlers.rs",
+        "pub async fn index() {}\n",
+    );
+    write(
+        root,
+        "src/http/handlers/web/billing/invoices/routes.rs",
+        "pub fn routes() -> Router<AppState> {\n    Router::new().route(\"/invoices\", get(handlers::index))\n}\n",
+    );
+
+    succeeds(root, &["sync"]);
+
+    assert_eq!(count(root, "src/http/handlers/mod.rs", "pub mod web;"), 1);
+    assert_eq!(count(root, "src/http/handlers/web/mod.rs", "pub mod billing;"), 1);
+    assert_eq!(
+        count(root, "src/http/handlers/web/billing/mod.rs", "pub mod invoices;"),
+        1
+    );
+    assert_eq!(
+        count(root, "src/http/handlers/web/billing/invoices/mod.rs", "pub mod routes;"),
+        1
+    );
+    let registry = read(root, HTTP_REGISTRY);
+    assert!(registry.contains("pub fn web_routes("), "{registry}");
+    assert!(
+        registry.contains("web::billing::invoices::routes::routes()"),
+        "{registry}"
+    );
+    assert!(
+        registry.contains("api::identity::users::routes::routes()"),
+        "the API units stay: {registry}"
+    );
+
+    let again = succeeds(root, &["sync", "--dry-run"]);
+    assert!(stdout(&again).contains("nothing to change"), "{}", stdout(&again));
+
+    fs::remove_dir_all(root.join("src/http/handlers/web/billing/invoices")).unwrap();
+    succeeds(root, &["sync"]);
+    assert!(
+        !read(root, HTTP_REGISTRY).contains("invoices"),
+        "a removed web unit is forgotten"
+    );
+}
+
+#[test]
+fn axum_sync_leaves_web_units_out_of_an_api_project() {
+    let project = axum_project("api");
+    let root = project.path();
+    write(
+        root,
+        "src/http/handlers/web/billing/invoices/routes.rs",
+        "pub fn routes() -> Router<AppState> {\n    Router::new()\n}\n",
+    );
+
+    succeeds(root, &["sync"]);
+
+    let registry = read(root, HTTP_REGISTRY);
+    assert!(!registry.contains("web_routes"), "{registry}");
+    assert!(!registry.contains("invoices"), "{registry}");
 }
 
 #[test]
@@ -1315,8 +1471,8 @@ fn generated_code_compiles_and_passes_its_tests() {
     }
 }
 
-/// The Axum twin of the test above (ADR 0008, phase 2): generates into a copy of the Axum
-/// reference — a scaffold with every field kind in a new context, an aggregate joining it,
+/// The Axum twin of the test above (ADR 0008): generates into a copy of the Axum
+/// reference, a full-stack project as the reference itself is — a scaffold with every field kind in a new context, an aggregate joining it,
 /// one in an existing context without the outbox, a resource, use cases, an event and
 /// consumers — and compiles and tests the result. The database suites run for real when
 /// `TEST_DATABASE_URL`/`TEST_REDIS_URL` are set, as in the reference itself.
@@ -1329,7 +1485,7 @@ fn generated_axum_code_compiles_and_passes_its_tests() {
     write(
         copy.path(),
         "cleanstack.toml",
-        "framework = \"axum\"\nstack = \"api\"\nlayout = 2\n",
+        "framework = \"axum\"\nstack = \"full\"\nlayout = 2\n",
     );
     let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| workspace.join("target"), PathBuf::from);
 

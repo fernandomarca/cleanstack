@@ -1,6 +1,6 @@
 # ADR 0008 — Oferecer o Axum como segundo framework com `cleanstack new --framework axum`
 
-- **Status:** proposta
+- **Status:** aceita — fases 1–3 entregues (2026-12-22); fase 4 pendente
 - **Data:** 2026-12-17
 - 🇺🇸 [English version](0008-axum-framework.md)
 - Parte da [ADR 0001](0001-clean-architecture-core.pt-BR.md), da
@@ -72,6 +72,8 @@ e projetos existentes não mudam.
   `--framework axum` gerando um projeto que compila. (2) Paridade só de API: os dois contextos
   completos, geradores para `--api`. (3) Paridade full stack: sessões, CSRF, o adaptador
   Inertia, páginas geradas. (4) Realtime, documentação bilíngue, tabela de versões, lançamento.
+  As fases 1–3 foram entregues até 2026-12-22 (a fase 3 em quatro fatias: sessões, CSRF,
+  Inertia, geradores); a fase 4 está pendente.
   Cada fase termina com a suíte da referência Axum verde, incluindo arquitetura, contratos e o
   teste de ponta a ponta da CLI — o mesmo critério que a referência Laravel for Rust já cumpre.
 

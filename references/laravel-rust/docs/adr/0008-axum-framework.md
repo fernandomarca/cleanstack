@@ -1,6 +1,6 @@
 # ADR 0008 — Offer Axum as a second framework with `cleanstack new --framework axum`
 
-- **Status:** proposed
+- **Status:** accepted — phases 1–3 delivered (2026-12-22); phase 4 pending
 - **Date:** 2026-12-17
 - 🇧🇷 [Versão em português](0008-axum-framework.pt-BR.md)
 - Builds on [ADR 0001](0001-clean-architecture-core.md), [ADR 0004](0004-project-cli.md) and
@@ -71,7 +71,9 @@ and existing projects do not change.
 - **Phases.** (1) Foundation spike: minimal `references/axum` (config, SeaORM, health, OpenAPI)
   and `--framework axum` generating a project that compiles. (2) API-only parity: both contexts
   complete, generators for `--api`. (3) Full-stack parity: sessions, CSRF, the Inertia adapter,
-  generated pages. (4) Realtime, bilingual docs, versions table, release. Each phase is done
+  generated pages. (4) Realtime, bilingual docs, versions table, release. Phases 1–3 were
+  delivered by 2026-12-22 (phase 3 in four slices: sessions, CSRF, Inertia, generators);
+  phase 4 is pending. Each phase is done
   when the Axum reference suite is green, including architecture, contracts and the CLI
   end-to-end test — the same bar the Laravel for Rust reference already meets.
 

@@ -12,8 +12,8 @@ const root = dirname(fileURLToPath(import.meta.url));
 // The Laravel for Rust reference gets this from `laravel-vite-plugin`: while
 // the dev server runs, `public/hot` names its origin, and the Axum shell
 // points the browser at it (client, React refresh, entry) instead of the
-// production build. The file goes away with the dev server. No Echo and no
-// SSR here yet — realtime and SSR are phase 4 (see `resources/js/app.tsx`).
+// production build. The file goes away with the dev server. No SSR here
+// yet (see `resources/js/app.tsx`).
 function hotFile() {
     const hot = resolve(root, 'public/hot');
     const remove = () => {

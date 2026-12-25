@@ -6,7 +6,8 @@
 //! `X-Inertia-Location` so the browser makes a full visit and reloads the
 //! assets, partial reloads honour `only`/`except`, and a web mutation
 //! redirects `303` so the client follows it with a `GET`. The shared props
-//! are the Laravel for Rust reference's (`auth.user`, `name`, `status`), the
+//! are the Laravel for Rust reference's (`auth.user`, `name`, `status`) plus
+//! `broadcasting.enabled` for the realtime client, the
 //! `errors` prop and the page's `flash` carry what the previous request
 //! flashed into the session — each consumed by the page that shows it, once
 //! — and a web failure renders the reference's `Error` page under its real
@@ -324,7 +325,10 @@ impl Inertia {
 /// `handle_inertia_requests.rs`: the signed-in user (id, name, email,
 /// is_admin — nothing else of the record), the application name, and the
 /// flash status — beside the `errors` prop every Inertia page carries, the
-/// validation messages the previous request flashed, or none.
+/// validation messages the previous request flashed, or none, and the one
+/// divergence realtime needs (ADR 0008): `broadcasting.enabled`, from the
+/// configuration, so a page connects its realtime client only while
+/// broadcasting is on.
 fn shared_props(
     state: &AppState,
     user: Option<&UserModel>,
@@ -344,6 +348,10 @@ fn shared_props(
     props.insert("name".to_owned(), json!(state.config.name));
     props.insert("status".to_owned(), json!(status));
     props.insert("errors".to_owned(), Value::Object(errors.unwrap_or_default()));
+    props.insert(
+        "broadcasting".to_owned(),
+        json!({ "enabled": state.config.broadcasting_enabled() }),
+    );
     props
 }
 

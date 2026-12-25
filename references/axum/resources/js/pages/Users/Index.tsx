@@ -1,9 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
-// Shared with the Laravel for Rust reference's page, minus the Echo
-// subscriptions (`useEcho` on the `users` channel): realtime is phase 4, so
-// this list refreshes on navigation and partial reloads only, for now.
+import { realtime } from '../../realtime';
 
 interface User {
     id: string;
@@ -11,6 +9,21 @@ interface User {
     email: string;
     role: 'admin' | 'member';
     created_at: string;
+}
+
+interface UserCreatedPayload {
+    user_id: string;
+    created_by: string;
+}
+
+interface UserUpdatedPayload {
+    user_id: string;
+    updated_by: string;
+}
+
+interface UserRemovedPayload {
+    user_id: string;
+    removed_by: string;
 }
 
 interface PaginationLink {
@@ -33,11 +46,44 @@ interface Props {
     auth: {
         user: { id: string; name: string; email: string; is_admin: boolean } | null;
     };
+    broadcasting: {
+        enabled: boolean;
+    };
 }
 
-export default function Index({ users, filters, auth }: Props) {
+export default function Index({ users, filters, auth, broadcasting }: Props) {
     const { toast } = usePage().flash;
     const [search, setSearch] = useState(filters.search ?? '');
+    const [notice, setNotice] = useState<string | null>(null);
+
+    // The Laravel for Rust reference's Echo subscriptions, over this
+    // application's own realtime client — only while broadcasting is on.
+    useEffect(() => {
+        if (!broadcasting.enabled) {
+            return;
+        }
+        function refreshUsers(message: string) {
+            setNotice(message);
+            router.reload({ only: ['users'] });
+        }
+        const channel = realtime.private('users');
+        const cancel = [
+            channel.listen<UserCreatedPayload>('UserCreated', (event) =>
+                refreshUsers(`User #${event.user_id} registered by #${event.created_by}.`),
+            ),
+            channel.listen<UserUpdatedPayload>('UserUpdated', (event) =>
+                refreshUsers(`User #${event.user_id} updated by #${event.updated_by}.`),
+            ),
+            channel.listen<UserRemovedPayload>('UserRemoved', (event) =>
+                refreshUsers(`User #${event.user_id} removed by #${event.removed_by}.`),
+            ),
+        ];
+        return () => {
+            for (const unsubscribe of cancel) {
+                unsubscribe();
+            }
+        };
+    }, [broadcasting.enabled]);
 
     function submit(event: FormEvent) {
         event.preventDefault();
@@ -67,6 +113,15 @@ export default function Index({ users, filters, auth }: Props) {
                             )}
                         </div>
                     </header>
+
+                    {notice && (
+                        <div
+                            role="status"
+                            className="rounded-md bg-blue-50 p-3 text-sm text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                        >
+                            Live: {notice}
+                        </div>
+                    )}
 
                     {typeof toast === 'string' && (
                         <div

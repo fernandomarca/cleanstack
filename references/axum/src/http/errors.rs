@@ -76,6 +76,20 @@ impl HttpError {
         }
     }
 
+    /// The web WebSocket upgrade (`/broadcasting/ws`) from an origin that is
+    /// not this application's own — or with no `Origin` at all, which a
+    /// browser never sends on a WebSocket handshake: the session cookie
+    /// alone must not let another site open the socket (cross-site WebSocket
+    /// hijacking), so the upgrade is refused before it happens. A
+    /// non-browser client uses the bearer endpoint instead.
+    pub fn origin_forbidden() -> Self {
+        Self::Coded {
+            status: StatusCode::FORBIDDEN,
+            code: "origin_forbidden",
+            message: "Cross-origin WebSocket connections are not allowed.".to_owned(),
+        }
+    }
+
     /// An unsafe web request whose CSRF header does not match the session's
     /// token: Laravel's `419`, answered by the verification middleware before
     /// the handler runs (see `http::csrf`).

@@ -326,9 +326,12 @@ impl Inertia {
 /// is_admin — nothing else of the record), the application name, and the
 /// flash status — beside the `errors` prop every Inertia page carries, the
 /// validation messages the previous request flashed, or none, and the one
-/// divergence realtime needs (ADR 0008): `broadcasting.enabled`, from the
+/// divergence realtime needs (ADR 0008): `broadcasting.enabled`, read from
+/// the broadcaster the edge actually installed rather than the
 /// configuration, so a page connects its realtime client only while
-/// broadcasting is on.
+/// broadcasting is on — with Redis unreachable at startup the edge falls
+/// back to the log broadcaster (see `AppState::connect`) and the prop says
+/// so instead of promising a socket that would answer `503`.
 fn shared_props(
     state: &AppState,
     user: Option<&UserModel>,
@@ -350,7 +353,7 @@ fn shared_props(
     props.insert("errors".to_owned(), Value::Object(errors.unwrap_or_default()));
     props.insert(
         "broadcasting".to_owned(),
-        json!({ "enabled": state.config.broadcasting_enabled() }),
+        json!({ "enabled": state.broadcaster.enabled() }),
     );
     props
 }
@@ -457,7 +460,10 @@ pub fn redirect_after_mutation(location: &str) -> Response {
 /// the session slice's contract keeps: without the Inertia header it keeps
 /// answering its JSON `422`, and only an Inertia visit is redirected back
 /// to the form. Everything else — the guest redirect, the CSRF `419`, the
-/// version `409`, the `503`s — passes through as it was answered.
+/// version `409`, the `503`s — passes through as it was answered, and so
+/// does every refusal of the realtime WebSocket (`/broadcasting/ws`): it is
+/// not a page, and its `403` for a cross-origin handshake keeps the JSON
+/// code the edge answered with, as its `401` and `503` already do.
 pub async fn web_errors(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let inertia = Inertia::from_request(&request);
     let path = request.uri().path().to_owned();
@@ -465,10 +471,11 @@ pub async fn web_errors(State(state): State<AppState>, request: Request, next: N
     let status = response.status();
 
     let validation = status == StatusCode::UNPROCESSABLE_ENTITY && (path != "/login" || inertia.is_inertia());
-    let error_page = matches!(
-        status,
-        StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::INTERNAL_SERVER_ERROR
-    );
+    let error_page = path != "/broadcasting/ws"
+        && matches!(
+            status,
+            StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::INTERNAL_SERVER_ERROR
+        );
     if !validation && !error_page {
         return response;
     }

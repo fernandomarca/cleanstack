@@ -3,7 +3,9 @@
 //! does not authenticate it, as the reference's API guard is the bearer one —
 //! and, in a full-stack project, `/broadcasting/ws`, authenticated by the
 //! session cookie alone, a bearer token not opening it as it does not open
-//! the web pages. There is no `/broadcasting/auth` signing endpoint: the
+//! the web pages. The web upgrade also requires a same-origin `Origin`
+//! header (see `web`): the cookie alone must not let another site open the
+//! socket. There is no `/broadcasting/auth` signing endpoint: the
 //! subscription is authorized on the already authenticated socket itself,
 //! speaking the JSON frame protocol of `infrastructure::broadcast`. With
 //! realtime off (`BROADCAST_CONNECTION=log`, the default) both upgrades
@@ -72,6 +74,16 @@ pub async fn api(State(state): State<AppState>, headers: HeaderMap, request: Req
 /// redirect the pages give. Without an `APP_KEY` outside `local` and
 /// `testing` no session could have been opened, so the answer is the
 /// session endpoints' `503`, as on the pages.
+///
+/// A WebSocket handshake is not bound by the same-origin policy, so the
+/// cookie alone would let any site the user visits open this socket with
+/// their session (cross-site WebSocket hijacking). The upgrade therefore
+/// also requires the `Origin` header browsers always send on the handshake
+/// to name this application's own host; a cross-origin `Origin` — and a
+/// missing one, which no browser sends — answers `403`
+/// (`origin_forbidden`) after authentication, before the upgrade. A
+/// non-browser client, which has no origin to name, uses the bearer
+/// endpoint, where no cookie rides along and no `Origin` is required.
 pub async fn web(State(state): State<AppState>, request: Request) -> Response {
     if let Err(error) = realtime_on(&state) {
         return error.into_response();
@@ -89,7 +101,100 @@ pub async fn web(State(state): State<AppState>, request: Request) -> Response {
         Ok(None) => return HttpError::unauthenticated().into_response(),
         Err(error) => return error.into_response(),
     };
+    if !same_origin(&parts) {
+        return HttpError::origin_forbidden().into_response();
+    }
     upgrade_socket(&state, &mut parts, actor(&user)).await
+}
+
+/// Whether the handshake's `Origin` names this application's own host: the
+/// origin's authority against the request's `Host` (or the URI authority
+/// HTTP/2 carries instead), compared case-insensitively with the scheme's
+/// default port implied on either side, so `https://example.com` matches a
+/// `Host: example.com:443`. Anything else — a missing or unreadable
+/// `Origin`, the opaque `null`, a scheme that is not `http`/`https`, a path
+/// or userinfo an origin never carries, another host or port — is not
+/// same-origin.
+fn same_origin(parts: &Parts) -> bool {
+    use axum::http::header::{HOST, ORIGIN};
+
+    let Some(origin) = parts.headers.get(ORIGIN).and_then(|value| value.to_str().ok()) else {
+        return false;
+    };
+    let Some((scheme, authority)) = origin.split_once("://") else {
+        return false;
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return false;
+    }
+    // A serialized origin is scheme and authority alone; tolerate the lone
+    // trailing slash some clients add, nothing more.
+    let authority = authority.strip_suffix('/').unwrap_or(authority);
+    if authority.contains(['/', '?', '#', '@']) {
+        return false;
+    }
+    let host = parts
+        .headers
+        .get(HOST)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+        .or_else(|| parts.uri.authority().map(|authority| authority.as_str().to_owned()));
+    let Some(host) = host else {
+        return false;
+    };
+    match (
+        normalized_authority(authority, &scheme),
+        normalized_authority(&host, &scheme),
+    ) {
+        (Some(origin), Some(host)) => origin == host,
+        _ => false,
+    }
+}
+
+/// One authority as it compares: lowercased, the hostname's trailing dot
+/// dropped, a port that is the scheme's default implied rather than named.
+/// `None` for an authority no browser would name: empty, carrying characters
+/// a host cannot, or a port that is not a number.
+fn normalized_authority(authority: &str, scheme: &str) -> Option<String> {
+    let authority = authority.trim().to_ascii_lowercase();
+    if authority.is_empty()
+        || !authority
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | ':' | '[' | ']'))
+    {
+        return None;
+    }
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        // An IPv6 literal: `[::1]` or `[::1]:8000`.
+        let (host, rest) = rest.split_once(']')?;
+        match rest {
+            "" => (format!("[{host}]"), None),
+            _ => (format!("[{host}]"), Some(rest.strip_prefix(':')?)),
+        }
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) if !host.contains(':') => (host.to_owned(), Some(port)),
+            Some(_) => return None,
+            None => (authority.clone(), None),
+        }
+    };
+    let host = host.strip_suffix('.').unwrap_or(&host);
+    if host.is_empty() || host.starts_with('.') || host.contains("..") {
+        return None;
+    }
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    match port {
+        None => Some(host.to_owned()),
+        Some(port) => {
+            let port: u16 = port.parse().ok()?;
+            if port == default_port {
+                Some(host.to_owned())
+            } else {
+                Some(format!("{host}:{port}"))
+            }
+        }
+    }
 }
 
 // cleanstack:web:end
@@ -190,3 +295,40 @@ fn answer(frame: &str, actor: &Actor, channels: &mut HashSet<String>) -> Option<
         None => Some(ServerMessage::invalid_message()),
     }
 }
+
+// cleanstack:web:start
+#[cfg(test)]
+mod same_origin_tests {
+    use axum::http::Request;
+
+    use super::same_origin;
+
+    fn handshake(origin: Option<&str>, host: &str) -> bool {
+        let mut builder = Request::builder().uri("/broadcasting/ws").header("host", host);
+        if let Some(origin) = origin {
+            builder = builder.header("origin", origin);
+        }
+        let (parts, _body) = builder.body(()).unwrap().into_parts();
+        same_origin(&parts)
+    }
+
+    #[test]
+    fn the_applications_own_origin_is_same_origin() {
+        assert!(handshake(Some("http://example.com"), "example.com"));
+        assert!(handshake(Some("https://example.com"), "example.com:443"));
+        assert!(handshake(Some("http://example.com:80"), "example.com"));
+        assert!(handshake(Some("http://EXAMPLE.com:8000"), "example.com:8000"));
+        assert!(handshake(Some("http://127.0.0.1:8000"), "127.0.0.1:8000"));
+    }
+
+    #[test]
+    fn another_origin_or_none_is_refused() {
+        assert!(!handshake(Some("https://evil.example.com"), "example.com"));
+        assert!(!handshake(Some("http://example.com:8000"), "example.com"));
+        assert!(!handshake(Some("http://example.com.evil.com"), "example.com"));
+        assert!(!handshake(Some("null"), "example.com"));
+        assert!(!handshake(Some("http://example.com@evil.com"), "example.com"));
+        assert!(!handshake(None, "example.com"));
+    }
+}
+// cleanstack:web:end

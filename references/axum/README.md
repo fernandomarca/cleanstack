@@ -108,7 +108,13 @@ full-stack project, authenticated by the session cookie alone (a bearer token
 does not open it), and `/api/broadcasting/ws` in every project — an `--api`
 one included, still strictly API-only — authenticated by bearer token alone (a
 session cookie does not open it). A guest or the wrong credential answers the
-edge's usual `401` JSON on either, never a page redirect. There is no
+edge's usual `401` JSON on either, never a page redirect. The web endpoint
+also requires the handshake's `Origin` — which browsers always send — to be
+same-origin with the application's host, so another site cannot ride the
+session cookie into the socket (cross-site WebSocket hijacking); a
+cross-origin or missing `Origin` answers `403` with the code
+`origin_forbidden`, and a non-browser client uses the bearer endpoint, which
+requires no `Origin`. There is no
 `/broadcasting/auth` signing endpoint: the subscription is authorized on the
 already authenticated socket itself, in JSON text frames. The client sends
 `{"type":"subscribe","channel":"private-users"}` (and `unsubscribe`, and

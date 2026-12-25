@@ -111,7 +111,13 @@ projeto full-stack, autenticado só pelo cookie de sessão (um token bearer não
 o abre), e `/api/broadcasting/ws` em todo projeto — incluindo um `--api`, que
 segue estritamente só-API — autenticado só por token bearer (um cookie de
 sessão não o abre). Um visitante ou a credencial errada responde o `401` JSON
-de sempre da borda em qualquer um dos dois, nunca um redirect de página. Não
+de sempre da borda em qualquer um dos dois, nunca um redirect de página. O endpoint web
+também exige que o `Origin` do handshake — que os navegadores sempre enviam — seja
+same-origin com o host da aplicação, para outro site não usar o cookie de
+sessão para entrar no socket (cross-site WebSocket hijacking); um `Origin`
+de outra origem ou ausente responde `403` com o código `origin_forbidden`, e
+um cliente que não é navegador usa o endpoint bearer, que não exige
+`Origin`. Não
 existe endpoint de assinatura `/broadcasting/auth`: a assinatura é autorizada
 no próprio socket já autenticado, em frames de texto JSON. O cliente envia
 `{"type":"subscribe","channel":"private-users"}` (e `unsubscribe`, e `ping`);

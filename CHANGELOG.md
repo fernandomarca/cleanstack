@@ -23,7 +23,9 @@ To install a given version, add it, such as `--version 0.2.0`.
   `503` (`broadcast_unavailable`); `BROADCAST_CONNECTION=redis` turns it on over
   Redis pub/sub at `REDIS_URL`, and any other value is refused at startup by
   name. A full-stack project serves `/broadcasting/ws`, authenticated by the
-  session cookie alone; every project, an `--api` one included (still strictly
+  session cookie alone and requiring a same-origin `Origin` on the handshake
+  (a cross-origin or missing one answers `403` `origin_forbidden`); every
+  project, an `--api` one included (still strictly
   API-only: no pages, sessions or Node, `POST /login` answering `404`), serves
   `/api/broadcasting/ws`, authenticated by bearer token alone. There is no
   `/broadcasting/auth`: the client subscribes on the already authenticated

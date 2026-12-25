@@ -339,9 +339,54 @@ async fn a_session_subscribes_to_the_users_channel_on_the_web_endpoint() {
     seed_user(&test.db, "Member", "member@example.test", "member").await;
     let cookie = log_in(&test, &redis, "member@example.test").await;
 
-    let mut ws = connect(&server, "/broadcasting/ws", &[("cookie", &cookie)])
+    // As a browser sends it: the session cookie and a same-origin `Origin`.
+    let origin = format!("http://{}", server.addr);
+    let mut ws = connect(&server, "/broadcasting/ws", &[("cookie", &cookie), ("origin", &origin)])
         .await
         .unwrap_or_else(|(status, body)| panic!("the session upgrade succeeds, got {status}: {body}"));
+    subscribe(&mut ws, "private-users").await;
+
+    drop(server);
+    test.cleanup().await;
+}
+// cleanstack:web:end
+
+// cleanstack:web:start
+#[tokio::test]
+async fn a_cross_origin_session_upgrade_is_refused_on_the_web_endpoint() {
+    let (test, redis) = realtime_or_skip!();
+    let server = Server::realtime(&test, &redis).await;
+    seed_user(&test.db, "Member", "member@example.test", "member").await;
+    let cookie = log_in(&test, &redis, "member@example.test").await;
+
+    // Another site riding the session cookie (cross-site WebSocket
+    // hijacking) is refused before the upgrade, however valid the session.
+    let (status, body) = connect(
+        &server,
+        "/broadcasting/ws",
+        &[("cookie", &cookie), ("origin", "https://evil.example.test")],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(status, StatusCode::FORBIDDEN, "body: {body}");
+    let json: Value = serde_json::from_str(&body).unwrap_or_else(|_| panic!("403 answers JSON: {body}"));
+    assert_eq!(json["code"], "origin_forbidden", "body: {body}");
+
+    // No `Origin` at all is refused the same way: a browser always sends
+    // one on the handshake, and a non-browser client uses the bearer
+    // endpoint instead.
+    let (status, body) = connect(&server, "/broadcasting/ws", &[("cookie", &cookie)])
+        .await
+        .unwrap_err();
+    assert_eq!(status, StatusCode::FORBIDDEN, "body: {body}");
+    let json: Value = serde_json::from_str(&body).unwrap_or_else(|_| panic!("403 answers JSON: {body}"));
+    assert_eq!(json["code"], "origin_forbidden", "body: {body}");
+
+    // The application's own origin still subscribes.
+    let origin = format!("http://{}", server.addr);
+    let mut ws = connect(&server, "/broadcasting/ws", &[("cookie", &cookie), ("origin", &origin)])
+        .await
+        .unwrap_or_else(|(status, body)| panic!("the same-origin upgrade succeeds, got {status}: {body}"));
     subscribe(&mut ws, "private-users").await;
 
     drop(server);

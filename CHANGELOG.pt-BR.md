@@ -23,7 +23,9 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
   respondem `503` (`broadcast_unavailable`); o `BROADCAST_CONNECTION=redis` liga
   sobre Redis pub/sub no `REDIS_URL`, e qualquer outro valor é recusado na
   subida, pelo nome. Um projeto full-stack serve `/broadcasting/ws`, autenticado
-  só pelo cookie de sessão; todo projeto, incluindo um `--api` (que segue
+  só pelo cookie de sessão e exigindo um `Origin` same-origin no handshake
+  (um de outra origem ou ausente responde `403` `origin_forbidden`); todo
+  projeto, incluindo um `--api` (que segue
   estritamente só-API: sem páginas, sessões nem Node, o `POST /login`
   respondendo `404`), serve `/api/broadcasting/ws`, autenticado só por token
   bearer. Não existe `/broadcasting/auth`: o cliente assina no próprio socket já

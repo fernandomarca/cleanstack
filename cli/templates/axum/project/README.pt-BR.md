@@ -47,8 +47,10 @@ no próprio socket autenticado —
 `{"type":"subscribe","channel":"private-users"}` — e recebe os eventos de
 identidade (`UserCreated`, `UserUpdated`, `UserRemoved`, só ids) que a entrega
 do outbox publica, em qualquer processo que rode o relay. Um projeto full-stack
-também serve `/broadcasting/ws`, autenticado só pelo cookie de sessão, e o
-cliente do frontend dele (`resources/js/realtime.ts`, sem dependência nova)
+também serve `/broadcasting/ws`, autenticado só pelo cookie de sessão e
+exigindo um `Origin` same-origin no handshake (um de outra origem ou
+ausente responde `403` `origin_forbidden`, para outro site não usar o
+cookie de sessão), e o cliente do frontend dele (`resources/js/realtime.ts`, sem dependência nova)
 assina a página `Users` por ele enquanto o broadcasting está ligado.
 
 ```shell

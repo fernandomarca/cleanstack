@@ -46,7 +46,10 @@ authenticated socket itself — `{"type":"subscribe","channel":"private-users"}`
 — and receives the identity events (`UserCreated`, `UserUpdated`,
 `UserRemoved`, ids only) the outbox delivery publishes, in whichever process
 runs the relay. A full-stack project also serves `/broadcasting/ws`,
-authenticated by the session cookie alone, and its frontend client
+authenticated by the session cookie alone and requiring a same-origin
+`Origin` on the handshake (a cross-origin or missing one answers `403`
+`origin_forbidden`, so another site cannot ride the session cookie), and
+its frontend client
 (`resources/js/realtime.ts`, no new dependency) subscribes the `Users` page
 through it while broadcasting is on.
 

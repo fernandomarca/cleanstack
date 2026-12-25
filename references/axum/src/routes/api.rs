@@ -5,13 +5,14 @@ use axum::middleware::from_fn_with_state;
 use axum::routing::{get, post};
 
 use crate::AppState;
-use crate::http::handlers::{api, health};
+use crate::http::handlers::{api, broadcasting, health};
 // cleanstack:web:start
 use crate::http::middleware;
 // cleanstack:web:end
 use crate::http::registry;
 
-/// The `/api` group: the edge's own routes (health, version, tokens), then every
+/// The `/api` group: the edge's own routes (health, version, tokens, the
+/// realtime WebSocket), then every
 /// unit's routes from the registry. Issuing a token is the one unauthenticated write;
 /// the unit handlers and token revocation require a bearer token — or, in a
 /// full-stack project, the session cookie, and a mutation the cookie authenticates
@@ -26,6 +27,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/health", get(health::show))
         .route("/version", get(api::version::show))
         .route("/tokens", post(api::tokens::store).delete(api::tokens::destroy))
+        .route("/broadcasting/ws", get(broadcasting::api))
         .merge(registry::api_routes())
         // cleanstack:web:start
         .route_layer(from_fn_with_state(state.clone(), middleware::api_csrf))
@@ -39,4 +41,5 @@ pub const EDGE_ROUTES: &[(&str, &str)] = &[
     ("get", "/api/version"),
     ("post", "/api/tokens"),
     ("delete", "/api/tokens"),
+    ("get", "/api/broadcasting/ws"),
 ];

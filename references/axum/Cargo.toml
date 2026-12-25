@@ -40,7 +40,7 @@ proptest = "1"
 [dependencies]
 application.workspace = true
 async-trait = "0.1"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 clap = { version = "4", features = ["derive"] }
 domain.workspace = true
 dotenvy = "0.15"

@@ -52,6 +52,18 @@ impl HttpError {
         }
     }
 
+    /// The WebSocket endpoints while realtime is off
+    /// (`BROADCAST_CONNECTION=log`, the default): there is nothing to
+    /// subscribe to, so the upgrade is refused rather than opened onto
+    /// silence.
+    pub fn broadcast_unavailable() -> Self {
+        Self::Coded {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "broadcast_unavailable",
+            message: "Realtime broadcasting is not enabled.".to_owned(),
+        }
+    }
+
     // cleanstack:web:start
     /// The session endpoints outside `local` and `testing` while no `APP_KEY` is
     /// configured: sessions stay off, explicitly, rather than sign their cookie

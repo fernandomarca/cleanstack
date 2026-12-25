@@ -33,6 +33,7 @@ use axum::response::IntoResponse;
 // cleanstack:web:start
 use axum::routing::get;
 // cleanstack:web:end
+use infrastructure::broadcast::Broadcaster;
 use infrastructure::queue::Queue;
 use infrastructure::shared::Database;
 // cleanstack:web:start
@@ -51,7 +52,8 @@ use crate::http::inertia::Inertia;
 use crate::http::middleware;
 
 /// What every handler may reach: the configuration, the database and the queue
-/// when they are configured, and the credential lockouts' in-process counts.
+/// when they are configured, the broadcaster realtime goes through, and the
+/// credential lockouts' in-process counts.
 #[derive(Clone)]
 pub struct AppState {
     pub config: Config,
@@ -61,6 +63,10 @@ pub struct AppState {
     /// one, outbox events wait for the scheduler's relay instead of dispatching
     /// their own; nothing is lost, delivery is just slower.
     pub queue: Option<Queue>,
+    /// The broadcaster the WebSocket endpoints subscribe sockets with, from
+    /// `BROADCAST_CONNECTION`: the log broadcaster (realtime off, the
+    /// endpoints answer `503`) until `connect` builds the configured one.
+    pub broadcaster: Broadcaster,
     /// Failed token attempts, counted in this process (see `http::guards`).
     pub lockout: Arc<CredentialLockout>,
     // cleanstack:web:start
@@ -76,6 +82,7 @@ impl AppState {
             config,
             db,
             queue: None,
+            broadcaster: Broadcaster::log(),
             lockout: Arc::new(CredentialLockout::default()),
             // cleanstack:web:start
             login_lockout: Arc::new(CredentialLockout::default()),
@@ -90,12 +97,22 @@ impl AppState {
         self
     }
 
-    /// Connects to the database and the queue when they are configured. A configured
-    /// but unreachable database is reported, not fatal: health says so and the
+    /// The same state broadcasting through `broadcaster`: how tests hand the
+    /// edge a memory broadcaster and subscribe sockets without Redis.
+    pub fn with_broadcaster(mut self, broadcaster: Broadcaster) -> Self {
+        self.broadcaster = broadcaster;
+        self
+    }
+
+    /// Connects to the database and the queue when they are configured, and
+    /// builds the broadcaster the configuration asks for. A configured but
+    /// unreachable database is reported, not fatal: health says so and the
     /// `/api` routes that need it answer `503`, which is what an operator needs
     /// while fixing the connection. An unreachable queue is the same shape: writes
     /// still record their outbox events, and the scheduler's relay delivers them
-    /// until Redis is back.
+    /// until Redis is back. An unreachable broadcast Redis is the same again:
+    /// the endpoints answer `503` until it is back, rather than the process
+    /// refusing to serve at all.
     pub async fn connect(config: &Config) -> Self {
         let db = match &config.database_url {
             None => None,
@@ -114,8 +131,16 @@ impl AppState {
                 None
             }
         };
+        let broadcaster = match config.broadcaster().await {
+            Ok(broadcaster) => broadcaster,
+            Err(error) => {
+                tracing::warn!(%error, "the broadcast Redis is unreachable; realtime stays off");
+                Broadcaster::log()
+            }
+        };
         Self {
             queue,
+            broadcaster,
             ..Self::new(config.clone(), db)
         }
     }

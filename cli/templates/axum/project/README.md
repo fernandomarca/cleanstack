@@ -35,6 +35,24 @@ Inertia, no `package.json`, `resources/` or Node toolchain, `POST /login` answer
 `404`, its `Dockerfile` building without the frontend stage — and `--inertia` is
 refused there.
 
+Realtime broadcasting is the application's own WebSocket protocol — no
+Pusher/Reverb and no separate realtime server. `BROADCAST_CONNECTION=log`, the
+default in `.env.example`, keeps it off (publishing only logs, the WebSocket
+upgrades answer `503` `broadcast_unavailable`); `BROADCAST_CONNECTION=redis`
+turns it on over Redis pub/sub at `REDIS_URL`, and `compose.yaml` passes that
+to the app beside its Redis. Every project serves `/api/broadcasting/ws`,
+authenticated by bearer token alone, where the client subscribes on the
+authenticated socket itself — `{"type":"subscribe","channel":"private-users"}`
+— and receives the identity events (`UserCreated`, `UserUpdated`,
+`UserRemoved`, ids only) the outbox delivery publishes, in whichever process
+runs the relay. A full-stack project also serves `/broadcasting/ws`,
+authenticated by the session cookie alone and requiring a same-origin
+`Origin` on the handshake (a cross-origin or missing one answers `403`
+`origin_forbidden`, so another site cannot ride the session cookie), and
+its frontend client
+(`resources/js/realtime.ts`, no new dependency) subscribes the `Users` page
+through it while broadcasting is on.
+
 ```shell
 cp .env.example .env   # DATABASE_URL and REDIS_URL match compose.yaml
 cargo run -- key:generate   # full-stack only: writes a fresh APP_KEY into .env
@@ -61,6 +79,6 @@ memory: it resets on restart and is not shared between replicas.
 
 The database suites run against a scratch PostgreSQL each test creates and drops through
 the migrations when `TEST_DATABASE_URL` points at a database whose user may create
-databases beside it, and the queue, session, CSRF and Inertia suites against a Redis
+databases beside it, and the queue, session, CSRF, Inertia and broadcasting suites against a Redis
 when `TEST_REDIS_URL` is set; without them they print that they are skipping and pass.
 `npm run types:check` and `npm run check` cover the frontend (full-stack projects).

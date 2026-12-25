@@ -211,6 +211,12 @@ pub async fn work_queue(config: &Config, shutdown: impl Future<Output = ()> + Se
         Ok(mailer) => mailer,
         Err(error) => return Outcome::error(error.to_string()),
     };
+    // The worker runs the relay, so it carries the broadcaster delivery
+    // publishes through, built from this process's configuration.
+    let broadcaster = match config.broadcaster().await {
+        Ok(broadcaster) => broadcaster,
+        Err(error) => return Outcome::error(error),
+    };
     if queue.connection() == "memory" {
         tracing::warn!(
             "QUEUE_CONNECTION=memory: this worker only sees jobs dispatched in its own \
@@ -220,6 +226,7 @@ pub async fn work_queue(config: &Config, shutdown: impl Future<Output = ()> + Se
     tracing::info!(
         connection = queue.connection(),
         mailer = config.mail.mailer,
+        broadcast = broadcaster.connection(),
         "queue worker started"
     );
     let context = JobContext {
@@ -227,6 +234,7 @@ pub async fn work_queue(config: &Config, shutdown: impl Future<Output = ()> + Se
         mailer,
         app_name: config.name.clone(),
         queue: queue.clone(),
+        broadcaster,
     };
     match with_queue(queue.clone(), infrastructure::queue::work(queue, context, shutdown)).await {
         Ok(()) => Outcome::line("Queue worker stopped.".to_owned()),
@@ -244,7 +252,13 @@ pub async fn work_schedule(config: &Config, shutdown: impl Future<Output = ()> +
         Ok(queue) => queue,
         Err(error) => return Outcome::error(error),
     };
-    schedule::work(db, queue, shutdown).await;
+    // The scheduler runs the relay, so it carries the broadcaster delivery
+    // publishes through, built from this process's configuration.
+    let broadcaster = match config.broadcaster().await {
+        Ok(broadcaster) => broadcaster,
+        Err(error) => return Outcome::error(error),
+    };
+    schedule::work(db, queue, broadcaster, shutdown).await;
     Outcome::line("Scheduler stopped.".to_owned())
 }
 

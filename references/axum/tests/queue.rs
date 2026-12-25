@@ -18,6 +18,7 @@ fn context(db: &infrastructure::shared::Database, queue: &Queue, mailer: Mailer)
         mailer,
         app_name: "Axum Clean".to_owned(),
         queue: queue.clone(),
+        broadcaster: infrastructure::broadcast::Broadcaster::log(),
     }
 }
 

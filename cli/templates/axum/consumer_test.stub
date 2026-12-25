@@ -20,6 +20,7 @@ async fn {{context}}_reacts_once_to_each_{{event}}_message() {
         mailer: Mailer::fake(),
         app_name: "test".to_owned(),
         queue: Queue::memory(),
+        broadcaster: infrastructure::broadcast::Broadcaster::log(),
     };
 
     queue::execute(reaction(), &context).await.unwrap();

@@ -7,8 +7,8 @@
 //! naming the Vite origin and the shell points at it instead, so HMR works
 //! against the same pages. Without either — a fresh checkout that never
 //! built the frontend — the shell stays minimal and the page object alone
-//! answers, as it did before the frontend landed. No Echo/realtime and no
-//! SSR yet: both are phase 4, recorded where the pages diverge.
+//! answers, as it did before the frontend landed. No SSR yet, recorded
+//! where the pages diverge.
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};

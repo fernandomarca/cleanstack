@@ -52,6 +52,18 @@ impl HttpError {
         }
     }
 
+    /// The WebSocket endpoints while realtime is off
+    /// (`BROADCAST_CONNECTION=log`, the default): there is nothing to
+    /// subscribe to, so the upgrade is refused rather than opened onto
+    /// silence.
+    pub fn broadcast_unavailable() -> Self {
+        Self::Coded {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "broadcast_unavailable",
+            message: "Realtime broadcasting is not enabled.".to_owned(),
+        }
+    }
+
     // cleanstack:web:start
     /// The session endpoints outside `local` and `testing` while no `APP_KEY` is
     /// configured: sessions stay off, explicitly, rather than sign their cookie
@@ -61,6 +73,20 @@ impl HttpError {
             status: StatusCode::SERVICE_UNAVAILABLE,
             code: "app_key_unavailable",
             message: "Sessions are not configured: set APP_KEY.".to_owned(),
+        }
+    }
+
+    /// The web WebSocket upgrade (`/broadcasting/ws`) from an origin that is
+    /// not this application's own — or with no `Origin` at all, which a
+    /// browser never sends on a WebSocket handshake: the session cookie
+    /// alone must not let another site open the socket (cross-site WebSocket
+    /// hijacking), so the upgrade is refused before it happens. A
+    /// non-browser client uses the bearer endpoint instead.
+    pub fn origin_forbidden() -> Self {
+        Self::Coded {
+            status: StatusCode::FORBIDDEN,
+            code: "origin_forbidden",
+            message: "Cross-origin WebSocket connections are not allowed.".to_owned(),
         }
     }
 

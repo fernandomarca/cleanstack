@@ -3,12 +3,13 @@ use axum::middleware::{from_fn, from_fn_with_state};
 use axum::routing::{get, post};
 
 use crate::AppState;
-use crate::http::handlers::{sessions, welcome};
+use crate::http::handlers::{broadcasting, sessions, welcome};
 use crate::http::{inertia, middleware, registry};
 
 /// The web routes, outside `/api` as in the Laravel for Rust reference: the
 /// welcome page, signing in and out by cookie beside the bearer tokens
-/// under `/api`, and the page units the signed-in session reaches, merged
+/// under `/api`, the realtime WebSocket the session cookie authenticates,
+/// and the page units the signed-in session reaches, merged
 /// from the registry `cleanstack sync` writes from `handlers/web/`. The
 /// safe `GET /login` renders the login page and issues the session's CSRF
 /// token; the posts sign in (and rotate it) and out (and clear it). Every
@@ -23,6 +24,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/", get(welcome::show))
         .route("/login", get(sessions::create).post(sessions::store))
         .route("/logout", post(sessions::destroy))
+        .route("/broadcasting/ws", get(broadcasting::web))
         .merge(registry::web_routes())
         .route_layer(from_fn_with_state(state.clone(), middleware::csrf))
         .route_layer(from_fn(inertia::version_check))

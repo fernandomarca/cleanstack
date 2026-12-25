@@ -8,6 +8,7 @@ mod support;
 use std::time::Duration;
 
 use app::console::schedule::{self, Task};
+use infrastructure::broadcast::Broadcaster;
 use infrastructure::identity::UserRegisteredV1;
 use infrastructure::outbox;
 use infrastructure::queue::Queue;
@@ -29,12 +30,16 @@ async fn the_scheduled_relay_delivers_and_queues_its_jobs() {
     .unwrap();
 
     let queue = Queue::memory();
-    let report = schedule::run_task(&test.db, &queue, Task::Relay).await.unwrap();
+    let report = schedule::run_task(&test.db, &queue, &Broadcaster::log(), Task::Relay)
+        .await
+        .unwrap();
     assert_eq!(report, "Delivered 1 outbox message(s).");
     let names: Vec<&str> = queue.memory_jobs().iter().map(|job| job.name()).collect();
     assert_eq!(names, ["identity.log_user_event", "users.send_welcome_email"]);
 
-    let report = schedule::run_task(&test.db, &queue, Task::Relay).await.unwrap();
+    let report = schedule::run_task(&test.db, &queue, &Broadcaster::log(), Task::Relay)
+        .await
+        .unwrap();
     assert_eq!(report, "Delivered 0 outbox message(s).");
     test.cleanup().await;
 }
@@ -58,7 +63,9 @@ async fn the_scheduled_prune_deletes_only_the_old() {
     }
 
     let queue = Queue::memory();
-    let report = schedule::run_task(&test.db, &queue, Task::Prune).await.unwrap();
+    let report = schedule::run_task(&test.db, &queue, &Broadcaster::log(), Task::Prune)
+        .await
+        .unwrap();
     assert_eq!(report, "Pruned 1 outbox message(s) and 0 inbox entr(ies).");
     test.cleanup().await;
 }
@@ -67,9 +74,14 @@ async fn the_scheduled_prune_deletes_only_the_old() {
 async fn the_scheduler_loop_stops_on_shutdown() {
     let test = crate::test_db_or_skip!();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let scheduler = tokio::spawn(schedule::work(test.db.clone(), Queue::memory(), async move {
-        let _ = stopped.await;
-    }));
+    let scheduler = tokio::spawn(schedule::work(
+        test.db.clone(),
+        Queue::memory(),
+        Broadcaster::log(),
+        async move {
+            let _ = stopped.await;
+        },
+    ));
     // Let it tick at least once: the startup relay runs immediately.
     tokio::time::sleep(Duration::from_millis(200)).await;
     stop.send(()).unwrap();

@@ -15,6 +15,35 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
 
 ### Adicionado
 
+- Projetos Axum ganham broadcasting realtime (ADR 0008, fase 4, primeira fatia),
+  em paridade com os canais e payloads de evento da referência Laravel for Rust,
+  mas sobre o protocolo WebSocket da própria aplicação — sem Pusher/Reverb e sem
+  configurações `REVERB_*`. O `BROADCAST_CONNECTION=log`, o padrão, mantém o
+  realtime desligado: publicar só registra no log e os upgrades WebSocket
+  respondem `503` (`broadcast_unavailable`); o `BROADCAST_CONNECTION=redis` liga
+  sobre Redis pub/sub no `REDIS_URL`, e qualquer outro valor é recusado na
+  subida, pelo nome. Um projeto full-stack serve `/broadcasting/ws`, autenticado
+  só pelo cookie de sessão e exigindo um `Origin` same-origin no handshake
+  (um de outra origem ou ausente responde `403` `origin_forbidden`); todo
+  projeto, incluindo um `--api` (que segue
+  estritamente só-API: sem páginas, sessões nem Node, o `POST /login`
+  respondendo `404`), serve `/api/broadcasting/ws`, autenticado só por token
+  bearer. Não existe `/broadcasting/auth`: o cliente assina no próprio socket já
+  autenticado (`{"type":"subscribe","channel":"private-users"}`), os canais
+  privados são autorizados ali — `private-users` para qualquer usuário
+  autenticado — e os eventos chegam como frames JSON `event` com os payloads da
+  referência (só ids, sem e-mail nem nome), publicados pela entrega do outbox em
+  qualquer processo que rode o relay (worker, scheduler, `outbox:relay`),
+  at-least-once como os jobs. O frontend ganha um cliente próprio mínimo
+  (`resources/js/realtime.ts`, sem dependência nova, reconectando com backoff
+  exponencial com teto e reassinando), e a página `Users` assina por ele — os
+  mesmos avisos e o mesmo reload parcial da referência — só enquanto o
+  broadcasting está ligado, o que a prop compartilhada `broadcasting.enabled`
+  do Inertia informa. O `cleanstack new --framework axum` escreve o módulo de
+  broadcast, o handler e o `tests/broadcasting.rs` nos dois modos (a parte de
+  sessão do teste só no full-stack), documenta o `BROADCAST_CONNECTION` no
+  `.env.example` e o passa no `compose.yaml` (`redis` ao lado do Redis dele).
+
 - Projetos Axum chegam à paridade full-stack com a referência Laravel for Rust: os
   geradores de páginas funcionam lá também — o `cleanstack g scaffold --inertia` e o
   `g resource --inertia` escrevem uma unidade `web/` com os handlers e rotas das
@@ -42,7 +71,7 @@ Para instalar uma versão específica, informe-a, como `--version 0.2.0`.
   `public/build`, servido pela própria borda Axum com o hash do manifest como versão
   de assets; o `npm run dev` roda o servidor, a fila e o Vite com HMR, e o
   `Dockerfile` constrói os assets dentro da imagem única, sem processo Node em
-  produção (sem SSR nem realtime ainda). O CSRF agora também protege a `/api` no estilo
+  produção (sem SSR ainda). O CSRF agora também protege a `/api` no estilo
   Sanctum: uma mutação autenticada pelo cookie de sessão precisa ecoar o token, um
   token bearer é isento. O `cleanstack new --framework axum` escreve as páginas e o
   frontend delas em projetos full-stack; um projeto `--api` não recebe nada da metade

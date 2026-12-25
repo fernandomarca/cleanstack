@@ -45,7 +45,8 @@ Vite, nas versões da referência) constrói para `public/build`, que a própria
 Axum serve (`src/http/assets.rs`; o hash do manifest é a versão de assets do
 Inertia), o `npm run dev` roda o servidor, a fila e o Vite com HMR ao lado, e o
 `Dockerfile` constrói os assets dentro da imagem única — sem processo Node em
-produção. Sem SSR e sem Echo/realtime ainda: os dois são a fase 4.
+produção. Sem SSR ainda — isso segue sendo a fase 4; o realtime, primeira fatia
+da fase 4, já entrou (ver "Broadcasting realtime" abaixo).
 
 Um binário, vários processos, com os nomes de comando da referência. Sem subcomando, ele
 serve HTTP; `cargo run -- <comando>` roda o console (`src/console/`, clap): `migrate`,
@@ -75,7 +76,8 @@ das páginas, as páginas React (Index, Create, Edit) e o teste delas, em parida
 geradores do Laravel for Rust; a unidade de `users` acima é gerada assim — e o
 `cleanstack sync` reescreve os registries (roteamento do outbox, rotas `/api` e
 `API_ROUTES`, as unidades `web/` no `web_routes`, a lista de migrations, os jobs de
-consumer da fila) a partir das pastas. A entrega despacha jobs em vez de broadcasts.
+consumer da fila) a partir das pastas. A entrega despacha jobs e publica os
+broadcasts abaixo.
 
 Dois comportamentos da borda merecem atenção. Sem `DATABASE_URL` (ou com o banco
 inalcançável na subida), a aplicação continua respondendo `/api/health` e `/api/version`, e
@@ -86,6 +88,64 @@ por e-mail e IP travam o `POST /api/tokens` e, contado à parte, o `POST /login`
 por um minuto — contam na memória deste processo, onde a referência conta no cache
 dela: zeram ao reiniciar e não são compartilhados entre réplicas, embora as sessões
 em si vivam no Redis.
+
+## Broadcasting realtime
+
+O broadcasting realtime (ADR 0008, fase 4, primeira fatia) são os canais e os
+payloads de evento da referência sobre o protocolo WebSocket da própria
+aplicação — sem protocolo Pusher/Reverb, sem presença e sem configurações
+`REVERB_*` para preencher. O `BROADCAST_CONNECTION=log`, o padrão, o mantém
+desligado: publicar só registra no log, como a entrega fazia antes, e os
+upgrades WebSocket respondem `503` com o código `broadcast_unavailable`. O
+`BROADCAST_CONNECTION=redis` o liga sobre Redis pub/sub no `REDIS_URL`
+(qualquer outro valor é recusado na subida, pelo nome), então um evento
+publicado pelo processo que roda o relay do outbox — o worker, o scheduler ou
+o `outbox:relay` — chega a assinantes conectados em outro processo; uma
+publicação que o Redis recusa faz a entrega falhar, para o relay tentar de novo
+em vez de o evento sumir, e a entrega é at-least-once, como a dos jobs. O
+`compose.yaml` passa `BROADCAST_CONNECTION: redis` ao app, ao lado do Redis
+dele.
+
+Dois endpoints de upgrade, cada um com uma credencial: `/broadcasting/ws` num
+projeto full-stack, autenticado só pelo cookie de sessão (um token bearer não
+o abre), e `/api/broadcasting/ws` em todo projeto — incluindo um `--api`, que
+segue estritamente só-API — autenticado só por token bearer (um cookie de
+sessão não o abre). Um visitante ou a credencial errada responde o `401` JSON
+de sempre da borda em qualquer um dos dois, nunca um redirect de página. O endpoint web
+também exige que o `Origin` do handshake — que os navegadores sempre enviam — seja
+same-origin com o host da aplicação, para outro site não usar o cookie de
+sessão para entrar no socket (cross-site WebSocket hijacking); um `Origin`
+de outra origem ou ausente responde `403` com o código `origin_forbidden`, e
+um cliente que não é navegador usa o endpoint bearer, que não exige
+`Origin`. Não
+existe endpoint de assinatura `/broadcasting/auth`: a assinatura é autorizada
+no próprio socket já autenticado, em frames de texto JSON. O cliente envia
+`{"type":"subscribe","channel":"private-users"}` (e `unsubscribe`, e `ping`);
+o servidor responde `subscribed`, `unsubscribed`, `subscription_error` com
+código `forbidden` para um canal que este usuário não pode seguir — canais
+desconhecidos e malformados negados do mesmo jeito, sem revelar se existem —,
+`pong`, e `error` com código `invalid_message` para um frame que não consegue
+ler, com o socket seguindo aberto. Assinar duas vezes é idempotente, e depois
+do `unsubscribe` nada mais daquele canal chega. Os canais privados e as regras
+deles são os do `channels.rs` da referência: `private-users` para qualquer
+usuário autenticado e, nesta referência, o `private-orders.{customer_id}` do
+exemplo, para esse cliente ou um admin. Os eventos chegam como frames
+`{"type":"event","channel":...,"event":...,"data":{...}}` com os payloads da
+referência, só ids — `UserCreated`/`UserUpdated`/`UserRemoved` (`user_id`,
+mais `created_by`/`updated_by`/`removed_by`) em `private-users`,
+`OrderPlaced`/`OrderCancelled` no canal do cliente —, nunca um e-mail ou um
+nome.
+
+O cliente do frontend é da própria aplicação (`resources/js/realtime.ts`, sem
+dependência nova): uma conexão same-origin em `/broadcasting/ws`, uma API
+pequena no estilo do Echo — `realtime.private('users').listen('UserCreated',
+handler)`, com o nome lógico indo no fio como `private-users` — e reconexão
+com backoff exponencial com teto, reassinando tudo que ainda está sendo
+ouvido. A página `Users` assina os três eventos de usuário com os avisos e o
+reload parcial (`only: ['users']`) da referência, e só conecta enquanto o
+broadcasting está ligado: a prop compartilhada do Inertia
+`broadcasting: {enabled}` informa isso, então com o padrão `log` a página não
+faz conexão nenhuma.
 
 ```shell
 cp .env.example .env   # DATABASE_URL e REDIS_URL batem com o compose.yaml
@@ -101,10 +161,10 @@ cargo test --workspace
 ```
 
 As suítes de banco (contratos dos ports, outbox, inbox, unit of work, console, fila,
-scheduler e os testes de feature HTTP) rodam contra um PostgreSQL descartável que cada
+scheduler, broadcasting e os testes de feature HTTP) rodam contra um PostgreSQL descartável que cada
 teste cria e apaga pelas migrations. Aponte `TEST_DATABASE_URL` para um banco cujo usuário
 possa criar bancos ao lado dele, e `TEST_REDIS_URL` para um Redis que as suítes
-de fila, sessão, CSRF e Inertia possam usar, e elas rodam de verdade; sem eles, imprimem
+de fila, sessão, CSRF, Inertia e broadcasting possam usar, e elas rodam de verdade; sem eles, imprimem
 que estão pulando e passam:
 
 ```shell
@@ -122,6 +182,12 @@ full-stack também recebe o backend das páginas e o frontend (`package.json`,
 `resources/`, a configuração do Vite e do TypeScript, o favicon); o `--api` é
 estritamente só-API, como um projeto Laravel for Rust: sem páginas, sem login por
 sessão nem CSRF, sem Inertia nem assets, sem `tower-sessions`, sem Node — o estágio de
-frontend do `Dockerfile` sai junto e o `POST /login` responde `404`. Os geradores
+frontend do `Dockerfile` sai junto e o `POST /login` responde `404`. O realtime
+entra nos dois: o módulo de broadcast, o handler WebSocket,
+`/api/broadcasting/ws` e o `tests/broadcasting.rs` (a parte de sessão dele só
+no full-stack, os canais do exemplo só na referência), com o
+`BROADCAST_CONNECTION` documentado no `.env.example` e passado pelo
+`compose.yaml`; o endpoint web, o cliente JS e a assinatura da página `Users`
+são só do full-stack. Os geradores
 `/api` funcionam nos dois; gerar páginas (`--inertia`) funciona num projeto full-stack
 e é recusado num `--api`.

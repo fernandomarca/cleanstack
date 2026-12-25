@@ -1,11 +1,13 @@
 //! Configuration from the environment, loaded from `.env` when present (ADR 0008).
 //! The names mirror the Laravel for Rust reference's `.env.example` where the two
 //! frameworks share a setting, so an operator moving between them reads the same
-//! file: `DATABASE_URL`, `REDIS_URL`, `QUEUE_CONNECTION`, `MAIL_*`.
+//! file: `DATABASE_URL`, `REDIS_URL`, `QUEUE_CONNECTION`, `BROADCAST_CONNECTION`,
+//! `MAIL_*`.
 
 use std::env;
 use std::net::SocketAddr;
 
+use infrastructure::broadcast::{Broadcaster, REDIS_CHANNEL};
 use infrastructure::mail::MailConfig;
 use infrastructure::queue::Queue;
 
@@ -45,6 +47,10 @@ pub struct Config {
     pub queue_connection: String,
     /// The Redis queue's name (`REDIS_QUEUE`).
     pub queue_name: String,
+    /// Which broadcast backend realtime goes through (`BROADCAST_CONNECTION`):
+    /// `log`, the default, keeps realtime off and only records broadcasts in
+    /// the log; `redis` turns it on over Redis pub/sub at `REDIS_URL`.
+    pub broadcast_connection: String,
     /// The `MAIL_*` settings: the log driver by default, SMTP when configured.
     pub mail: MailConfig,
 }
@@ -66,6 +72,13 @@ impl Config {
                  use `redis` or `memory`"
             ));
         }
+        let broadcast_connection = set("BROADCAST_CONNECTION").unwrap_or_else(|| "log".to_owned());
+        if broadcast_connection != "log" && broadcast_connection != "redis" {
+            return Err(format!(
+                "BROADCAST_CONNECTION=`{broadcast_connection}` is not a broadcaster this application has: \
+                 use `log` or `redis`"
+            ));
+        }
         Ok(Self {
             name: set("APP_NAME").unwrap_or_else(|| "Axum Clean".to_owned()),
             env: set("APP_ENV").unwrap_or_else(|| "production".to_owned()),
@@ -79,8 +92,47 @@ impl Config {
             redis_url: set("REDIS_URL").unwrap_or_else(|| "redis://127.0.0.1:6379".to_owned()),
             queue_connection,
             queue_name: set("REDIS_QUEUE").unwrap_or_else(|| "default".to_owned()),
+            broadcast_connection,
             mail: MailConfig::from_vars(&var).map_err(|error| error.to_string())?,
         })
+    }
+
+    /// Whether realtime broadcasting is on (`BROADCAST_CONNECTION=redis`):
+    /// the WebSocket endpoints upgrade, and the pages connect. Off, the
+    /// endpoints answer `503` and publishing only records in the log.
+    pub fn broadcasting_enabled(&self) -> bool {
+        self.broadcast_connection == "redis"
+    }
+
+    /// Builds the broadcaster this configuration asks for, connecting to
+    /// Redis eagerly when realtime is on so a wrong `REDIS_URL` fails at
+    /// startup with its name on the error. Every process that runs the relay
+    /// or serves sockets builds it this way, so publisher and subscribers
+    /// meet on the same deployment-namespaced channel.
+    pub async fn broadcaster(&self) -> Result<Broadcaster, String> {
+        match self.broadcast_connection.as_str() {
+            "redis" => Broadcaster::redis(&self.redis_url, &self.broadcast_channel())
+                .await
+                .map_err(|error| error.to_string()),
+            _ => Ok(Broadcaster::log()),
+        }
+    }
+
+    /// The Redis pub/sub channel this deployment's broadcasts cross:
+    /// namespaced by the database's host and name from `DATABASE_URL`, which
+    /// every process of a deployment shares, so two deployments on one Redis
+    /// never deliver each other's events. Credentials stay out of it, so
+    /// rotating the database password does not split the bus. Without a
+    /// database to derive it from, the plain channel.
+    fn broadcast_channel(&self) -> String {
+        let derived = self.database_url.as_deref().and_then(|url| {
+            let (_, rest) = url.split_once("://")?;
+            let (authority, path) = rest.split_once('/')?;
+            let host = authority.rsplit('@').next().filter(|host| !host.is_empty())?;
+            let database = path.split(['?', '/']).next().filter(|database| !database.is_empty())?;
+            Some(format!("{REDIS_CHANNEL}:{host}/{database}"))
+        });
+        derived.unwrap_or_else(|| REDIS_CHANNEL.to_owned())
     }
 
     /// Whether this is a developer's machine, the only place `/docs` is served.
@@ -144,6 +196,8 @@ mod tests {
         // cleanstack:web:end
         assert!(!config.is_local(), "docs stay off until APP_ENV=local");
         assert_eq!(config.queue_connection, "redis");
+        assert_eq!(config.broadcast_connection, "log", "realtime is off by default");
+        assert!(!config.broadcasting_enabled());
         assert_eq!(config.redis_url, "redis://127.0.0.1:6379");
         assert_eq!(config.mail.mailer, "log");
     }
@@ -158,6 +212,41 @@ mod tests {
     fn an_unknown_queue_connection_is_refused_by_name() {
         let error = Config::from_vars(|key| (key == "QUEUE_CONNECTION").then(|| "database".to_owned())).unwrap_err();
         assert!(error.contains("QUEUE_CONNECTION"), "{error}");
+    }
+
+    #[test]
+    fn an_unknown_broadcast_connection_is_refused_by_name() {
+        let error = Config::from_vars(|key| (key == "BROADCAST_CONNECTION").then(|| "pusher".to_owned())).unwrap_err();
+        assert!(error.contains("BROADCAST_CONNECTION"), "{error}");
+    }
+
+    #[test]
+    fn redis_turns_broadcasting_on() {
+        let config = Config::from_vars(|key| (key == "BROADCAST_CONNECTION").then(|| "redis".to_owned())).unwrap();
+        assert!(config.broadcasting_enabled());
+    }
+
+    #[test]
+    fn the_broadcast_channel_is_namespaced_by_the_database() {
+        let channel = |database_url: Option<&str>| {
+            Config::from_vars(|key| match key {
+                "DATABASE_URL" => database_url.map(str::to_owned),
+                _ => None,
+            })
+            .unwrap()
+            .broadcast_channel()
+        };
+        assert_eq!(
+            channel(Some("postgres://app:secret@db.internal:5432/shop?sslmode=require")),
+            "broadcasting:db.internal:5432/shop",
+            "host and database name, never the credentials"
+        );
+        assert_eq!(
+            channel(Some("postgres://postgres@127.0.0.1:55432/cleanstack_test_abc")),
+            "broadcasting:127.0.0.1:55432/cleanstack_test_abc"
+        );
+        assert_eq!(channel(None), "broadcasting", "no database, no namespace");
+        assert_eq!(channel(Some("not a url")), "broadcasting");
     }
 
     #[test]

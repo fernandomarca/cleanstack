@@ -32,6 +32,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
 use crate::Registry;
+use crate::broadcast::Broadcaster;
 use crate::identity::{LogUserEvent, SendWelcomeEmail};
 // cleanstack:skip:start
 use crate::sales::{CancelDraftsOfDepartedCustomer, LogOrderEvent};
@@ -139,7 +140,13 @@ impl Job {
         match self {
             Self::SendWelcomeEmail(job) => job.handle(&context.db, &context.mailer, &context.app_name).await,
             Self::LogUserEvent(job) => job.handle().await,
-            Self::RelayOutbox(job) => job.handle(&context.db, &Registry::new(context.db.clone())).await,
+            Self::RelayOutbox(job) => {
+                job.handle(
+                    &context.db,
+                    &Registry::new(context.db.clone(), context.broadcaster.clone()),
+                )
+                .await
+            }
             // cleanstack:jobs:handle:start
             // cleanstack:jobs:handle:end
             // cleanstack:skip:start
@@ -151,14 +158,16 @@ impl Job {
 }
 
 /// What a job may reach while it runs: the database, the mailer, the application's
-/// name for templates, and the queue itself, so a job that records an event
-/// dispatches the relay like any other writer.
+/// name for templates, the queue itself, so a job that records an event dispatches
+/// the relay like any other writer, and the broadcaster, so the relay job's
+/// delivery publishes its broadcasts from the worker's own configuration.
 #[derive(Clone)]
 pub struct JobContext {
     pub db: Database,
     pub mailer: Mailer,
     pub app_name: String,
     pub queue: Queue,
+    pub broadcaster: Broadcaster,
 }
 
 /// A queue jobs are dispatched to: Redis through apalis, or this process's memory.

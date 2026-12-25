@@ -10,7 +10,7 @@ use serde::Serialize;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi, ToSchema};
 
-use crate::http::handlers::{api, health};
+use crate::http::handlers::{api, broadcasting, health};
 
 pub use super::pagination::{PaginatedResponse, PaginationLink};
 
@@ -19,7 +19,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
     crate::http::registry::merge_api_docs(ApiDoc::openapi())
 }
 
-/// The operations that belong to no bounded context: health, the API's version and its tokens.
+/// The operations that belong to no bounded context: health, the API's version, its tokens and the realtime WebSocket.
 #[derive(OpenApi)]
 #[openapi(
     info(
@@ -27,9 +27,12 @@ pub fn document() -> utoipa::openapi::OpenApi {
         description = "Bearer tokens come from `POST /api/tokens`.",
         version = "0.1.0"
     ),
-    paths(health::show, api::version::show, api::tokens::store, api::tokens::destroy),
+    paths(health::show, api::version::show, api::tokens::store, api::tokens::destroy, broadcasting::api),
     modifiers(&BearerToken),
-    tags((name = "tokens", description = "Issuing and revoking API tokens"))
+    tags(
+        (name = "tokens", description = "Issuing and revoking API tokens"),
+        (name = "broadcasting", description = "Realtime broadcasts over a WebSocket")
+    )
 )]
 pub struct ApiDoc;
 

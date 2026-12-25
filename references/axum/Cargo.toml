@@ -40,7 +40,7 @@ proptest = "1"
 [dependencies]
 application.workspace = true
 async-trait = "0.1"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 clap = { version = "4", features = ["derive"] }
 domain.workspace = true
 dotenvy = "0.15"
@@ -81,5 +81,8 @@ debug = false
 
 [dev-dependencies]
 application = { workspace = true, features = ["testing"] }
+futures-util = "0.3"
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = "0.29"
 tower = { version = "0.5", features = ["util"] }
 uuid = { workspace = true, features = ["v7"] }

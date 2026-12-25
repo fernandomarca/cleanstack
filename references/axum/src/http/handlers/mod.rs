@@ -1,4 +1,5 @@
 pub mod api;
+pub mod broadcasting;
 pub mod health;
 // cleanstack:web:start
 pub mod sessions;

@@ -5,38 +5,42 @@
 
 use application::ports::BoxFuture;
 
+use crate::broadcast::Broadcaster;
 use crate::outbox::{Deliver, OutboxMessage};
 use crate::shared::{Database, Error, Result};
 
 /// The delivery dispatch the outbox relay receives: hands a message to the context that
 /// published it, by the prefix of its type, then offers it to each context that follows
-/// other contexts' events.
+/// other contexts' events. It carries the broadcaster delivery publishes through, so
+/// every process that runs the relay — the worker, the scheduler, `outbox:relay` —
+/// broadcasts from its own configuration (`BROADCAST_CONNECTION`).
 #[derive(Clone)]
 pub struct Registry {
     db: Database,
+    broadcaster: Broadcaster,
 }
 
 impl Registry {
-    pub fn new(db: Database) -> Self {
-        Self { db }
+    pub fn new(db: Database, broadcaster: Broadcaster) -> Self {
+        Self { db, broadcaster }
     }
 }
 
 impl Deliver for Registry {
     fn deliver<'a>(&'a self, message: &'a OutboxMessage) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            deliver(&self.db, message).await?;
+            deliver(&self.db, &self.broadcaster, message).await?;
             consume(&self.db, message).await
         })
     }
 }
 
 /// Hands a message to the context that published it, by the prefix of its type.
-async fn deliver(db: &Database, message: &OutboxMessage) -> Result<()> {
+async fn deliver(db: &Database, broadcaster: &Broadcaster, message: &OutboxMessage) -> Result<()> {
     match message.event_type.split_once('.') {
-        Some(("identity", _)) => crate::identity::deliver(db, message).await,
+        Some(("identity", _)) => crate::identity::deliver(db, broadcaster, message).await,
         // cleanstack:skip:start
-        Some(("sales", _)) => crate::sales::deliver(message).await,
+        Some(("sales", _)) => crate::sales::deliver(broadcaster, message).await,
         // cleanstack:skip:end
         _ => Err(Error::msg(format!("no context delivers `{}`", message.event_type))),
     }

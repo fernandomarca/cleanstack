@@ -132,6 +132,21 @@ fn redirect_to_login(method: &Method) -> Response {
 
 // cleanstack:web:end
 
+/// The user a bearer token signs in, when it signs anyone in: no token, or
+/// an unknown one, is a guest, and no database to resolve it against is
+/// the `503`. The session cookie is never consulted — the API WebSocket
+/// endpoint authenticates by bearer alone, in a full-stack project too.
+pub(crate) async fn bearer_user(state: &AppState, headers: &HeaderMap) -> Result<Option<UserModel>, HttpError> {
+    let db = state.require_db()?;
+    let Some(token) = bearer_token(headers) else {
+        return Ok(None);
+    };
+    SeaOrmApiTokens::new(db.clone())
+        .user_by_token_hash(&ApiTokens::hash(token))
+        .await
+        .map_err(HttpError::internal)
+}
+
 /// The use cases' view of a stored user.
 pub fn actor(user: &UserModel) -> Actor {
     Actor {

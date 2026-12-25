@@ -1,11 +1,13 @@
 //! Configuration from the environment, loaded from `.env` when present (ADR 0008).
 //! The names mirror the Laravel for Rust reference's `.env.example` where the two
 //! frameworks share a setting, so an operator moving between them reads the same
-//! file: `DATABASE_URL`, `REDIS_URL`, `QUEUE_CONNECTION`, `MAIL_*`.
+//! file: `DATABASE_URL`, `REDIS_URL`, `QUEUE_CONNECTION`, `BROADCAST_CONNECTION`,
+//! `MAIL_*`.
 
 use std::env;
 use std::net::SocketAddr;
 
+use infrastructure::broadcast::Broadcaster;
 use infrastructure::mail::MailConfig;
 use infrastructure::queue::Queue;
 
@@ -45,6 +47,10 @@ pub struct Config {
     pub queue_connection: String,
     /// The Redis queue's name (`REDIS_QUEUE`).
     pub queue_name: String,
+    /// Which broadcast backend realtime goes through (`BROADCAST_CONNECTION`):
+    /// `log`, the default, keeps realtime off and only records broadcasts in
+    /// the log; `redis` turns it on over Redis pub/sub at `REDIS_URL`.
+    pub broadcast_connection: String,
     /// The `MAIL_*` settings: the log driver by default, SMTP when configured.
     pub mail: MailConfig,
 }
@@ -66,6 +72,13 @@ impl Config {
                  use `redis` or `memory`"
             ));
         }
+        let broadcast_connection = set("BROADCAST_CONNECTION").unwrap_or_else(|| "log".to_owned());
+        if broadcast_connection != "log" && broadcast_connection != "redis" {
+            return Err(format!(
+                "BROADCAST_CONNECTION=`{broadcast_connection}` is not a broadcaster this application has: \
+                 use `log` or `redis`"
+            ));
+        }
         Ok(Self {
             name: set("APP_NAME").unwrap_or_else(|| "Axum Clean".to_owned()),
             env: set("APP_ENV").unwrap_or_else(|| "production".to_owned()),
@@ -79,8 +92,28 @@ impl Config {
             redis_url: set("REDIS_URL").unwrap_or_else(|| "redis://127.0.0.1:6379".to_owned()),
             queue_connection,
             queue_name: set("REDIS_QUEUE").unwrap_or_else(|| "default".to_owned()),
+            broadcast_connection,
             mail: MailConfig::from_vars(&var).map_err(|error| error.to_string())?,
         })
+    }
+
+    /// Whether realtime broadcasting is on (`BROADCAST_CONNECTION=redis`):
+    /// the WebSocket endpoints upgrade, and the pages connect. Off, the
+    /// endpoints answer `503` and publishing only records in the log.
+    pub fn broadcasting_enabled(&self) -> bool {
+        self.broadcast_connection == "redis"
+    }
+
+    /// Builds the broadcaster this configuration asks for, connecting to
+    /// Redis eagerly when realtime is on so a wrong `REDIS_URL` fails at
+    /// startup with its name on the error.
+    pub async fn broadcaster(&self) -> Result<Broadcaster, String> {
+        match self.broadcast_connection.as_str() {
+            "redis" => Broadcaster::redis(&self.redis_url)
+                .await
+                .map_err(|error| error.to_string()),
+            _ => Ok(Broadcaster::log()),
+        }
     }
 
     /// Whether this is a developer's machine, the only place `/docs` is served.
@@ -144,6 +177,8 @@ mod tests {
         // cleanstack:web:end
         assert!(!config.is_local(), "docs stay off until APP_ENV=local");
         assert_eq!(config.queue_connection, "redis");
+        assert_eq!(config.broadcast_connection, "log", "realtime is off by default");
+        assert!(!config.broadcasting_enabled());
         assert_eq!(config.redis_url, "redis://127.0.0.1:6379");
         assert_eq!(config.mail.mailer, "log");
     }
@@ -158,6 +193,18 @@ mod tests {
     fn an_unknown_queue_connection_is_refused_by_name() {
         let error = Config::from_vars(|key| (key == "QUEUE_CONNECTION").then(|| "database".to_owned())).unwrap_err();
         assert!(error.contains("QUEUE_CONNECTION"), "{error}");
+    }
+
+    #[test]
+    fn an_unknown_broadcast_connection_is_refused_by_name() {
+        let error = Config::from_vars(|key| (key == "BROADCAST_CONNECTION").then(|| "pusher".to_owned())).unwrap_err();
+        assert!(error.contains("BROADCAST_CONNECTION"), "{error}");
+    }
+
+    #[test]
+    fn redis_turns_broadcasting_on() {
+        let config = Config::from_vars(|key| (key == "BROADCAST_CONNECTION").then(|| "redis".to_owned())).unwrap();
+        assert!(config.broadcasting_enabled());
     }
 
     #[test]

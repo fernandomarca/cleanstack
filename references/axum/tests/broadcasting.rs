@@ -18,10 +18,16 @@ use std::time::Duration;
 use app::config::Config;
 use app::console::{self, Command};
 use app::{AppState, router};
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
+// cleanstack:web:start
+use axum::http::Method;
+// cleanstack:web:end
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use support::{PASSWORD, TestApp, TestDb, cookie_pair, csrf_handshake, seed_user, set_cookie_headers};
+use support::{TestApp, TestDb, seed_user};
+// cleanstack:web:start
+use support::{PASSWORD, cookie_pair, csrf_handshake, set_cookie_headers};
+// cleanstack:web:end
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
@@ -221,6 +227,7 @@ async fn subscribe_denied(ws: &mut Ws, channel: &str) {
     );
 }
 
+// cleanstack:web:start
 /// Logs in through the web routes (an instance sharing the database, the
 /// Redis session store and the signing key) and returns the cookie header a
 /// browser would send back.
@@ -250,6 +257,7 @@ async fn log_in(test: &TestDb, redis_url: &str, email: &str) -> String {
     let xsrf = cookie_pair(&response, "XSRF-TOKEN").expect("login sets the XSRF-TOKEN cookie");
     format!("{session}; {xsrf}")
 }
+// cleanstack:web:end
 
 /// Delivers the pending outbox the way another process would: the
 /// `outbox:relay` console command under its own environment configuration,
@@ -291,7 +299,9 @@ async fn a_guest_is_refused_on_both_websocket_endpoints() {
     let (test, redis) = realtime_or_skip!();
     let server = Server::realtime(&test, &redis).await;
 
+    // cleanstack:web:start
     assert_unauthenticated(connect(&server, "/broadcasting/ws", &[]).await.unwrap_err());
+    // cleanstack:web:end
     assert_unauthenticated(connect(&server, "/api/broadcasting/ws", &[]).await.unwrap_err());
     // An unknown bearer is a guest, not a subscription.
     assert_unauthenticated(
@@ -321,6 +331,7 @@ async fn a_bearer_token_subscribes_to_the_users_channel_on_the_api_endpoint() {
     test.cleanup().await;
 }
 
+// cleanstack:web:start
 #[tokio::test]
 async fn a_session_subscribes_to_the_users_channel_on_the_web_endpoint() {
     let (test, redis) = realtime_or_skip!();
@@ -336,7 +347,9 @@ async fn a_session_subscribes_to_the_users_channel_on_the_web_endpoint() {
     drop(server);
     test.cleanup().await;
 }
+// cleanstack:web:end
 
+// cleanstack:web:start
 #[tokio::test]
 async fn a_bearer_token_does_not_authenticate_the_web_endpoint() {
     let (test, redis) = realtime_or_skip!();
@@ -356,7 +369,9 @@ async fn a_bearer_token_does_not_authenticate_the_web_endpoint() {
     drop(server);
     test.cleanup().await;
 }
+// cleanstack:web:end
 
+// cleanstack:web:start
 #[tokio::test]
 async fn a_session_cookie_does_not_authenticate_the_api_endpoint() {
     let (test, redis) = realtime_or_skip!();
@@ -373,7 +388,9 @@ async fn a_session_cookie_does_not_authenticate_the_api_endpoint() {
     drop(server);
     test.cleanup().await;
 }
+// cleanstack:web:end
 
+// cleanstack:skip:start
 #[tokio::test]
 async fn only_the_customer_and_admins_subscribe_to_an_orders_channel() {
     let (test, redis) = realtime_or_skip!();
@@ -395,6 +412,7 @@ async fn only_the_customer_and_admins_subscribe_to_an_orders_channel() {
     drop(server);
     test.cleanup().await;
 }
+// cleanstack:skip:end
 
 #[tokio::test]
 async fn unknown_and_malformed_channels_are_denied_the_same_way() {
@@ -406,8 +424,10 @@ async fn unknown_and_malformed_channels_are_denied_the_same_way() {
     for channel in [
         "private-nope",
         "users",
+        // cleanstack:skip:start
         "private-orders",
         "private-orders.not-a-uuid",
+        // cleanstack:skip:end
         "",
     ] {
         subscribe_denied(&mut ws, channel).await;
@@ -426,15 +446,25 @@ async fn with_broadcasting_off_the_upgrade_answers_503() {
     // Unset is the `log` default: realtime off, current behaviour preserved.
     let server = Server::start(config(&test, &redis, None)).await;
     let member = seed_user(&test.db, "Member", "member@example.test", "member").await;
+    // cleanstack:web:start
     let cookie = log_in(&test, &redis, "member@example.test").await;
+    // cleanstack:web:end
 
-    for (path, headers) in [
-        (
+    // cleanstack:web:start
+    let web_attempt = Some(("/broadcasting/ws", vec![("cookie", cookie)]));
+    // cleanstack:web:end
+    let attempts = [
+        Some((
             "/api/broadcasting/ws",
             vec![("authorization", format!("Bearer {}", member.token))],
-        ),
-        ("/broadcasting/ws", vec![("cookie", cookie)]),
-    ] {
+        )),
+        // cleanstack:web:start
+        web_attempt,
+        // cleanstack:web:end
+    ]
+    .into_iter()
+    .flatten();
+    for (path, headers) in attempts {
         let headers: Vec<(&str, &str)> = headers.iter().map(|(name, value)| (*name, value.as_str())).collect();
         let (status, body) = connect(&server, path, &headers).await.unwrap_err();
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path} body: {body}");
@@ -573,6 +603,7 @@ async fn a_removed_user_is_broadcast_with_its_exact_payload() {
     test.cleanup().await;
 }
 
+// cleanstack:skip:start
 /// The prices the order tests order at: both SKUs cost 12.50 in BRL.
 async fn price_list(test: &TestDb) {
     for sku in ["AB-1", "CD-2"] {
@@ -586,7 +617,9 @@ async fn price_list(test: &TestDb) {
             .unwrap();
     }
 }
+// cleanstack:skip:end
 
+// cleanstack:skip:start
 #[tokio::test]
 async fn placed_and_cancelled_orders_are_broadcast_to_their_customer() {
     let (test, redis) = realtime_or_skip!();
@@ -658,6 +691,7 @@ async fn placed_and_cancelled_orders_are_broadcast_to_their_customer() {
     drop(server);
     test.cleanup().await;
 }
+// cleanstack:skip:end
 
 #[tokio::test]
 async fn events_published_in_sequence_arrive_in_the_same_order() {
@@ -670,7 +704,7 @@ async fn events_published_in_sequence_arrive_in_the_same_order() {
     let app = test.app();
     let first = register_user(&app, &admin.token, "first@example.test").await;
     let second = register_user(&app, &admin.token, "second@example.test").await;
-    // One relay delivers both, in the order they were recorded.
+    // One relay delivers both, in the sequence they were recorded.
     relay(&test, &redis).await;
 
     for expected in [first, second] {

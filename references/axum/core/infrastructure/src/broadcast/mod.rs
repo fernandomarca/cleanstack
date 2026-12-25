@@ -50,7 +50,7 @@ pub fn orders_channel(customer_id: Uuid) -> String {
 
 /// Whether the authenticated user may subscribe to `channel`, the rules of
 /// the reference's `channels.rs`: any authenticated user follows `users`; a
-/// customer follows their own orders and admins may follow anyone's. An
+/// customer follows their own channel and admins may follow anyone's. An
 /// unknown or malformed channel is denied the same way, without revealing
 /// whether it exists.
 pub fn authorize(channel: &str, user_id: Uuid, is_admin: bool) -> bool {
@@ -65,7 +65,7 @@ pub fn authorize(channel: &str, user_id: Uuid, is_admin: bool) -> bool {
         return customer == user_id || is_admin;
     }
     // cleanstack:skip:end
-    // In a generated project the orders rule above stays out, and these are
+    // In a generated project the example rule above stays out, and these are
     // the parameters a project's own channel rules will read.
     let _ = (user_id, is_admin);
     false
@@ -333,8 +333,8 @@ impl Broadcaster {
     }
 }
 
-/// One socket's ear on the broadcaster: every broadcast, in publish order,
-/// for the socket to filter by its own subscriptions.
+/// One socket's ear on the broadcaster: every broadcast, in the sequence
+/// they were published, for the socket to filter by its own subscriptions.
 pub struct Subscription {
     source: Source,
 }
@@ -454,9 +454,11 @@ mod tests {
         for channel in [
             "users",
             "private-admins",
+            // cleanstack:skip:start
             "private-orders",
             "private-orders.",
             "private-orders.not-a-uuid",
+            // cleanstack:skip:end
             "private-users.extra",
             "",
         ] {

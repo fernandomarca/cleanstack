@@ -15,6 +15,33 @@ To install a given version, add it, such as `--version 0.2.0`.
 
 ### Added
 
+- Axum projects gain realtime broadcasting (ADR 0008 phase 4, first slice), at
+  parity with the Laravel for Rust reference's channels and event payloads but
+  over the application's own WebSocket protocol — no Pusher/Reverb and no
+  `REVERB_*` settings. `BROADCAST_CONNECTION=log`, the default, keeps realtime
+  off: publishing only records in the log and the WebSocket upgrades answer
+  `503` (`broadcast_unavailable`); `BROADCAST_CONNECTION=redis` turns it on over
+  Redis pub/sub at `REDIS_URL`, and any other value is refused at startup by
+  name. A full-stack project serves `/broadcasting/ws`, authenticated by the
+  session cookie alone; every project, an `--api` one included (still strictly
+  API-only: no pages, sessions or Node, `POST /login` answering `404`), serves
+  `/api/broadcasting/ws`, authenticated by bearer token alone. There is no
+  `/broadcasting/auth`: the client subscribes on the already authenticated
+  socket (`{"type":"subscribe","channel":"private-users"}`), private channels
+  are authorized there — `private-users` for any authenticated user — and
+  events arrive as JSON `event` frames with the reference's payloads (ids only,
+  no email or name), published by the outbox delivery in whichever process runs
+  the relay (worker, scheduler, `outbox:relay`), at-least-once as with the jobs.
+  The frontend gets its own minimal client (`resources/js/realtime.ts`, no new
+  dependency, reconnecting with capped exponential backoff and resubscribing),
+  and the `Users` page subscribes through it — the same notices and partial
+  reload as the reference's — only while broadcasting is on, which the shared
+  `broadcasting.enabled` Inertia prop reports. `cleanstack new --framework axum`
+  writes the broadcast module, the handler and `tests/broadcasting.rs` into both
+  modes (the test's session part full-stack only), documents
+  `BROADCAST_CONNECTION` in `.env.example` and passes it in `compose.yaml`
+  (`redis` beside its Redis).
+
 - Axum projects reach full-stack parity with the Laravel for Rust reference: the page
   generators work there too — `cleanstack g scaffold --inertia` and `g resource
   --inertia` write a `web/` unit with the page handlers and routes, the React pages
@@ -40,7 +67,7 @@ To install a given version, add it, such as `--version 0.2.0`.
   frontend (`resources/js`, Vite) builds to `public/build`, served by the Axum edge
   itself with the manifest's hash as the asset version; `npm run dev` runs the server,
   the queue and Vite with HMR, and the `Dockerfile` builds the assets into the one
-  image, with no Node process in production (no SSR or realtime yet). CSRF now also
+  image, with no Node process in production (no SSR yet). CSRF now also
   guards `/api` Sanctum-style: a mutation authenticated by the session cookie must echo
   the token, a bearer token is exempt. `cleanstack new --framework axum` writes the
   pages and their frontend into full-stack projects; an `--api` project gets none of

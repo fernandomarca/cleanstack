@@ -126,9 +126,10 @@ async fn upgrade_socket(state: &AppState, parts: &mut Parts, actor: Actor) -> Re
 }
 
 /// One authenticated socket: client frames subscribe, unsubscribe and ping,
-/// broadcasts arrive for the channels this socket subscribed to, in publish
-/// order. Subscribing twice is idempotent — acknowledged again, delivered
-/// once — and a denied or malformed message never closes the socket.
+/// broadcasts arrive for the channels this socket subscribed to, in the
+/// sequence they were published. Subscribing twice is idempotent —
+/// acknowledged again, delivered once — and a denied or malformed message
+/// never closes the socket.
 async fn serve(socket: WebSocket, mut subscription: Subscription, actor: Actor) {
     let mut socket = socket;
     let mut channels: HashSet<String> = HashSet::new();

@@ -1,1 +1,2 @@
-# Redis carries the job queue (apalis). Matches compose.yaml.
+# Redis carries the job queue (apalis) and realtime broadcasting when it is
+# on (below). Matches compose.yaml.

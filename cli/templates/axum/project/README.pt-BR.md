@@ -36,6 +36,21 @@ sessão, CSRF nem Inertia, sem `package.json`, `resources/` nem toolchain Node, 
 `POST /login` respondendo `404`, o `Dockerfile` construindo sem o estágio de frontend —
 e o `--inertia` é recusado nele.
 
+O broadcasting realtime é o protocolo WebSocket da própria aplicação — sem
+Pusher/Reverb e sem servidor realtime separado. O `BROADCAST_CONNECTION=log`,
+o padrão no `.env.example`, o mantém desligado (publicar só registra no log, os
+upgrades WebSocket respondem `503` `broadcast_unavailable`); o
+`BROADCAST_CONNECTION=redis` o liga sobre Redis pub/sub no `REDIS_URL`, e o
+`compose.yaml` passa isso ao app, ao lado do Redis dele. Todo projeto serve
+`/api/broadcasting/ws`, autenticado só por token bearer, onde o cliente assina
+no próprio socket autenticado —
+`{"type":"subscribe","channel":"private-users"}` — e recebe os eventos de
+identidade (`UserCreated`, `UserUpdated`, `UserRemoved`, só ids) que a entrega
+do outbox publica, em qualquer processo que rode o relay. Um projeto full-stack
+também serve `/broadcasting/ws`, autenticado só pelo cookie de sessão, e o
+cliente do frontend dele (`resources/js/realtime.ts`, sem dependência nova)
+assina a página `Users` por ele enquanto o broadcasting está ligado.
+
 ```shell
 cp .env.example .env   # DATABASE_URL e REDIS_URL batem com o compose.yaml
 cargo run -- key:generate   # só full-stack: escreve um APP_KEY novo no .env
@@ -63,6 +78,6 @@ na memória deste processo: ele zera ao reiniciar e não é compartilhado entre 
 
 As suítes de banco rodam contra um PostgreSQL descartável que cada teste cria e apaga
 pelas migrations quando `TEST_DATABASE_URL` aponta para um banco cujo usuário pode criar
-bancos ao lado dele, e as suítes de fila, sessão, CSRF e Inertia contra um Redis quando
+bancos ao lado dele, e as suítes de fila, sessão, CSRF, Inertia e broadcasting contra um Redis quando
 `TEST_REDIS_URL` está definida; sem elas, imprimem que estão pulando e passam. O
 `npm run types:check` e o `npm run check` cobrem o frontend (projetos full-stack).

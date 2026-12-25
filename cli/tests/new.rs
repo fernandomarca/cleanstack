@@ -381,6 +381,12 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
         "docs/context-map.md",
         "docs/context-map.pt-BR.md",
         "core/infrastructure/src/queue/mod.rs",
+        // Realtime broadcasting (phase 4): the broadcast module, the WebSocket
+        // handler and their test go into every project; the JS client is web.
+        "core/infrastructure/src/broadcast/mod.rs",
+        "src/http/handlers/broadcasting.rs",
+        "tests/broadcasting.rs",
+        "resources/js/realtime.ts",
         "migration/src/lib.rs",
         // The pages and their frontend (phase 3): the adapter, the asset serving,
         // the web handlers and their tests, and the frontend a full-stack project gets.
@@ -409,7 +415,7 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
         "the web markers are stripped"
     );
     assert!(read("Cargo.toml").contains("name = \"demo-axum\""));
-    assert!(read("Cargo.toml").contains("axum = \"0.8\""));
+    assert!(read("Cargo.toml").contains("axum = { version = \"0.8\", features = [\"ws\"] }"));
     assert!(read("cleanstack.toml").contains("framework = \"axum\""));
     assert!(!read("README.md").contains("{{project}}"));
 
@@ -420,6 +426,14 @@ fn a_new_axum_project_holds_the_foundation_and_records_its_framework() {
         "the user pages are mounted by the registry"
     );
     assert!(read("src/routes/web.rs").contains(".merge(registry::web_routes())"));
+
+    // Realtime is off by default and documented in both modes' terms: no
+    // REVERB_* anywhere, and compose turns it on beside its Redis.
+    assert!(read(".env.example").contains("BROADCAST_CONNECTION=log"));
+    assert!(!read(".env.example").contains("REVERB_APP"));
+    assert!(read("compose.yaml").contains("BROADCAST_CONNECTION: redis"));
+    assert!(read("src/routes/web.rs").contains("broadcasting::web"));
+    assert!(read("src/routes/api.rs").contains("broadcasting::api"));
 
     assert!(!root.join("core/domain/src/sales").exists(), "the example stays out");
     assert!(
@@ -487,6 +501,11 @@ fn an_axum_api_project_leaves_the_web_out() {
         "src/http/handlers/api/identity/users/handlers.rs",
         "tests/health.rs",
         "tests/openapi.rs",
+        // Realtime by bearer token is API surface too (phase 4): the module,
+        // the handler and the test stay, without their session half.
+        "core/infrastructure/src/broadcast/mod.rs",
+        "src/http/handlers/broadcasting.rs",
+        "tests/broadcasting.rs",
     ] {
         assert!(root.join(kept).is_file(), "{kept} serves the API");
     }
@@ -496,6 +515,20 @@ fn an_axum_api_project_leaves_the_web_out() {
         "no session store without pages"
     );
     assert!(!read(".env.example").contains("APP_KEY"), "no session cookie to sign");
+    assert!(
+        read(".env.example").contains("BROADCAST_CONNECTION=log"),
+        "realtime is documented, off by default, in an API project too"
+    );
+    assert!(!read(".env.example").contains("REVERB_APP"));
+    assert!(read("compose.yaml").contains("BROADCAST_CONNECTION: redis"));
+    assert!(
+        read("src/routes/api.rs").contains("broadcasting::api"),
+        "the bearer WebSocket endpoint is mounted"
+    );
+    assert!(
+        !read("tests/broadcasting.rs").contains("log_in"),
+        "the broadcasting test's session half stays out"
+    );
     assert!(
         !read("src/config.rs").contains("APP_KEY"),
         "src/config.rs keeps APP_KEY with no session cookie to sign"

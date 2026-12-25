@@ -839,9 +839,11 @@ fn axum_queue_jobs(plan: &mut Plan) -> Result<Vec<String>, String> {
 
 /// `contents` with the lines between the `start` and `end` marker lines replaced by
 /// `lines`, the markers kept; `None` when either marker is missing. rustfmt may pull
-/// the end marker onto the closing brace of a block arm (`} // cleanstack:jobs:…:end`);
-/// that brace belongs to the generated lines being replaced, so the marker is written
-/// back on its own line.
+/// a marker onto the closing brace of a block arm (`} // cleanstack:jobs:…:start`,
+/// as the relay job's arm before the `handle` region does, and likewise `:end`): the
+/// brace before a start marker is the previous arm's and stays, the marker written
+/// back on its own line after it; the brace before an end marker belongs to the
+/// generated lines being replaced, so only the marker is written back.
 fn replace_region(contents: &str, start: &str, end: &str, lines: &[String]) -> Option<String> {
     let mut replaced = String::new();
     let mut inside = false;
@@ -851,6 +853,20 @@ fn replace_region(contents: &str, start: &str, end: &str, lines: &[String]) -> O
             seen.0 = true;
             inside = true;
             replaced.push_str(line);
+            for replacement in lines {
+                replaced.push_str(replacement);
+                replaced.push('\n');
+            }
+        } else if !inside && line.trim_end().ends_with(start) {
+            seen.0 = true;
+            inside = true;
+            let (code, _) = line.trim_end().split_at(line.trim_end().len() - start.len());
+            replaced.push_str(code.trim_end());
+            replaced.push('\n');
+            let indent = &line[..line.len() - line.trim_start().len()];
+            replaced.push_str(indent);
+            replaced.push_str(start);
+            replaced.push('\n');
             for replacement in lines {
                 replaced.push_str(replacement);
                 replaced.push('\n');

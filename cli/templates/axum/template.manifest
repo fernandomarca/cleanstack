@@ -23,7 +23,17 @@
 # No `layout` bump for the strict `--api` (evaluated against AGENTS.md): it changes
 # only what `new` writes, not what the generators expect of a project that exists —
 # a full-stack project's foundation is unchanged, and an `--api` project's `/api`
-# units generate and sync as before.
+# units generate and sync as before. The same evaluation holds for realtime
+# broadcasting (ADR 0008 phase 4, first slice): the broadcast module
+# (`core/infrastructure/src/broadcast`), the WebSocket handler, the
+# `/api/broadcasting/ws` route and `tests/broadcasting.rs` go into every project
+# — an `--api` one subscribes by bearer token and stays strict (the handler's
+# session endpoint, the web route, the JS client in `resources/` and the
+# `Users` page's subscription are web-only, and the test's session part sits
+# between `cleanstack:web` markers, its example-context part between
+# `cleanstack:skip` markers) — and no bump either: Axum is not launched yet,
+# the generators expect nothing new of a project that exists, and what changes
+# is only what `new` writes (the phase 3 slices' precedent).
 # `cli/templates/axum/project/` adds the files written for new projects (the READMEs,
 # the glossary and the context map the generators keep in step).
 
@@ -57,6 +67,7 @@ core/application/src/testing
 core/infrastructure/Cargo.toml
 core/infrastructure/src/lib.rs
 core/infrastructure/src/registry.rs
+core/infrastructure/src/broadcast
 core/infrastructure/src/identity
 core/infrastructure/src/inbox
 core/infrastructure/src/mail.rs
@@ -100,6 +111,7 @@ src/http/middleware/correlation.rs
 src/http/middleware/cors.rs
 src/http/middleware/queue.rs
 src/http/handlers/mod.rs
+src/http/handlers/broadcasting.rs
 src/http/handlers/health.rs
 src/http/handlers/api/mod.rs
 src/http/handlers/api/identity
@@ -109,6 +121,7 @@ src/http/handlers/api/version.rs
 tests/api.rs
 tests/api_tokens.rs
 tests/architecture.rs
+tests/broadcasting.rs
 tests/console.rs
 tests/contracts.rs
 tests/core_identity.rs

@@ -13,15 +13,22 @@ use crate::config::Config;
 use super::Outcome;
 
 /// Deliver outbox messages that are still pending, such as after a worker crash.
+/// Delivery publishes its broadcasts through the broadcaster this process's
+/// configuration asks for, so an event relayed by hand reaches subscribers
+/// connected to the serving process over Redis pub/sub.
 pub async fn relay(config: &Config, db: &Database, limit: u64) -> Outcome {
     let queue = match config.queue().await {
         Ok(queue) => queue,
         Err(error) => return Outcome::error(error),
     };
+    let broadcaster = match config.broadcaster().await {
+        Ok(broadcaster) => broadcaster,
+        Err(error) => return Outcome::error(error),
+    };
     let run = with_queue(
         queue,
         with_correlation_id(Uuid::now_v7().to_string(), async {
-            outbox::relay(db, limit, &Registry::new(db.clone())).await
+            outbox::relay(db, limit, &Registry::new(db.clone(), broadcaster)).await
         }),
     )
     .await;

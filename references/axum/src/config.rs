@@ -7,7 +7,7 @@
 use std::env;
 use std::net::SocketAddr;
 
-use infrastructure::broadcast::Broadcaster;
+use infrastructure::broadcast::{Broadcaster, REDIS_CHANNEL};
 use infrastructure::mail::MailConfig;
 use infrastructure::queue::Queue;
 
@@ -106,14 +106,33 @@ impl Config {
 
     /// Builds the broadcaster this configuration asks for, connecting to
     /// Redis eagerly when realtime is on so a wrong `REDIS_URL` fails at
-    /// startup with its name on the error.
+    /// startup with its name on the error. Every process that runs the relay
+    /// or serves sockets builds it this way, so publisher and subscribers
+    /// meet on the same deployment-namespaced channel.
     pub async fn broadcaster(&self) -> Result<Broadcaster, String> {
         match self.broadcast_connection.as_str() {
-            "redis" => Broadcaster::redis(&self.redis_url)
+            "redis" => Broadcaster::redis(&self.redis_url, &self.broadcast_channel())
                 .await
                 .map_err(|error| error.to_string()),
             _ => Ok(Broadcaster::log()),
         }
+    }
+
+    /// The Redis pub/sub channel this deployment's broadcasts cross:
+    /// namespaced by the database's host and name from `DATABASE_URL`, which
+    /// every process of a deployment shares, so two deployments on one Redis
+    /// never deliver each other's events. Credentials stay out of it, so
+    /// rotating the database password does not split the bus. Without a
+    /// database to derive it from, the plain channel.
+    fn broadcast_channel(&self) -> String {
+        let derived = self.database_url.as_deref().and_then(|url| {
+            let (_, rest) = url.split_once("://")?;
+            let (authority, path) = rest.split_once('/')?;
+            let host = authority.rsplit('@').next().filter(|host| !host.is_empty())?;
+            let database = path.split(['?', '/']).next().filter(|database| !database.is_empty())?;
+            Some(format!("{REDIS_CHANNEL}:{host}/{database}"))
+        });
+        derived.unwrap_or_else(|| REDIS_CHANNEL.to_owned())
     }
 
     /// Whether this is a developer's machine, the only place `/docs` is served.
@@ -205,6 +224,29 @@ mod tests {
     fn redis_turns_broadcasting_on() {
         let config = Config::from_vars(|key| (key == "BROADCAST_CONNECTION").then(|| "redis".to_owned())).unwrap();
         assert!(config.broadcasting_enabled());
+    }
+
+    #[test]
+    fn the_broadcast_channel_is_namespaced_by_the_database() {
+        let channel = |database_url: Option<&str>| {
+            Config::from_vars(|key| match key {
+                "DATABASE_URL" => database_url.map(str::to_owned),
+                _ => None,
+            })
+            .unwrap()
+            .broadcast_channel()
+        };
+        assert_eq!(
+            channel(Some("postgres://app:secret@db.internal:5432/shop?sslmode=require")),
+            "broadcasting:db.internal:5432/shop",
+            "host and database name, never the credentials"
+        );
+        assert_eq!(
+            channel(Some("postgres://postgres@127.0.0.1:55432/cleanstack_test_abc")),
+            "broadcasting:127.0.0.1:55432/cleanstack_test_abc"
+        );
+        assert_eq!(channel(None), "broadcasting", "no database, no namespace");
+        assert_eq!(channel(Some("not a url")), "broadcasting");
     }
 
     #[test]

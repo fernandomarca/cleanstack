@@ -47,6 +47,7 @@ async fn run_queued(db: &Database, queue: &Queue) {
         mailer: infrastructure::mail::Mailer::fake(),
         app_name: "Axum Clean".to_owned(),
         queue: queue.clone(),
+        broadcaster: infrastructure::broadcast::Broadcaster::log(),
     };
     for job in queue.take_memory_jobs() {
         queue::execute(job, &context).await.unwrap();
@@ -189,7 +190,7 @@ async fn the_registry_delivers_identity_events() {
     // Delivery queues the audit listener and the welcome email instead of running
     // them in the relay.
     let queue = Queue::memory();
-    let registry = Registry::new(test.db.clone());
+    let registry = Registry::new(test.db.clone(), infrastructure::broadcast::Broadcaster::log());
     let delivered = queue::with_queue(queue.clone(), outbox::relay(&test.db, 10, &registry))
         .await
         .unwrap();
@@ -254,7 +255,7 @@ async fn a_failed_delivery_rolls_back_its_writes_and_the_relay_moves_on() {
 #[tokio::test]
 async fn a_message_that_keeps_failing_is_set_aside_until_retried() {
     let test = crate::test_db_or_skip!();
-    let registry = Registry::new(test.db.clone());
+    let registry = Registry::new(test.db.clone(), infrastructure::broadcast::Broadcaster::log());
     let id = stored(&test.db, "no-such-context.event_sent", MAX_ATTEMPTS - 1, None).await;
 
     assert_eq!(outbox::relay(&test.db, 10, &registry).await.unwrap(), 0);
@@ -372,7 +373,7 @@ async fn a_departed_customers_drafts_are_cancelled_once() {
 
     // The relay queues sales' reaction as a job; the draft stands until it runs.
     let queue = Queue::memory();
-    let registry = Registry::new(test.db.clone());
+    let registry = Registry::new(test.db.clone(), infrastructure::broadcast::Broadcaster::log());
     let delivered = queue::with_queue(queue.clone(), outbox::relay(&test.db, 10, &registry))
         .await
         .unwrap();

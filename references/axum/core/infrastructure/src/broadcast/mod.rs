@@ -15,9 +15,12 @@
 //! events over Redis pub/sub at `REDIS_URL`, so an event published by the
 //! process running the outbox relay reaches subscribers connected to another
 //! process; a publish Redis refuses is an error, so the relay retries instead
-//! of the event vanishing. Memory keeps events in this process, for tests.
-//! Delivery is at-least-once, as with the jobs: a relay retry may publish an
-//! event twice.
+//! of the event vanishing. The pub/sub channel is namespaced per deployment
+//! (the configuration derives it from `DATABASE_URL`, which every process of
+//! a deployment shares), so two deployments on one Redis — staging beside
+//! production, say — never deliver each other's events. Memory keeps events
+//! in this process, for tests. Delivery is at-least-once, as with the jobs: a
+//! relay retry may publish an event twice.
 
 use std::fmt;
 use std::future::poll_fn;
@@ -180,9 +183,10 @@ impl ServerMessage {
     }
 }
 
-/// The one Redis pub/sub channel every broadcast crosses, envelope included;
-/// subscribers filter by the channels their socket subscribed to.
-const REDIS_CHANNEL: &str = "broadcasting";
+/// The Redis pub/sub channel broadcasts cross when the configuration names no
+/// deployment namespace (no `DATABASE_URL` to derive one from), envelope
+/// included; subscribers filter by the channels their socket subscribed to.
+pub const REDIS_CHANNEL: &str = "broadcasting";
 
 /// How many events a memory subscriber may fall behind before the oldest
 /// are dropped for it, as a slow socket's are.
@@ -227,17 +231,23 @@ impl Broadcaster {
         }
     }
 
-    /// The Redis pub/sub broadcaster at `url` (`REDIS_URL`). Connecting is
-    /// eager, so a wrong `REDIS_URL` fails at startup with its name on the
-    /// error, not on the first publish.
-    pub async fn redis(url: &str) -> Result<Self> {
+    /// The Redis pub/sub broadcaster at `url` (`REDIS_URL`), publishing and
+    /// subscribing on `channel`: the deployment's namespace, so another
+    /// deployment sharing the Redis is never heard. Connecting is eager, so
+    /// a wrong `REDIS_URL` fails at startup with its name on the error, not
+    /// on the first publish.
+    pub async fn redis(url: &str, channel: &str) -> Result<Self> {
         let client = redis::Client::open(url)
             .map_err(|error| Error::msg(format!("connecting to Redis for broadcasting failed: {error}")))?;
         let publisher = ConnectionManager::new(client.clone())
             .await
             .map_err(|error| Error::msg(format!("connecting to Redis for broadcasting failed: {error}")))?;
         Ok(Self {
-            backend: Backend::Redis(RedisBus { client, publisher }),
+            backend: Backend::Redis(RedisBus {
+                client,
+                publisher,
+                channel: channel.to_owned(),
+            }),
         })
     }
 
@@ -279,7 +289,7 @@ impl Broadcaster {
                     .map_err(|error| Error::msg(format!("serializing the broadcast envelope failed: {error}")))?;
                 let mut publisher = redis.publisher.clone();
                 publisher
-                    .publish::<_, _, ()>(REDIS_CHANNEL, envelope)
+                    .publish::<_, _, ()>(&redis.channel, envelope)
                     .await
                     .map_err(|error| Error::msg(format!("publishing the broadcast to Redis failed: {error}")))?;
                 Ok(())
@@ -303,7 +313,7 @@ impl Broadcaster {
                         Error::msg(format!("subscribing to Redis for broadcasting failed: {error}"))
                     })?;
                 pubsub
-                    .subscribe(REDIS_CHANNEL)
+                    .subscribe(&redis.channel)
                     .await
                     .map_err(|error| Error::msg(format!("subscribing to Redis for broadcasting failed: {error}")))?;
                 Ok(Some(Subscription {
@@ -365,6 +375,8 @@ impl Subscription {
 struct RedisBus {
     client: redis::Client,
     publisher: ConnectionManager,
+    /// The deployment-namespaced pub/sub channel every broadcast crosses.
+    channel: String,
 }
 
 /// Broadcasts waiting in this process, with the subscribers' wake-up, and
@@ -553,8 +565,11 @@ mod tests {
             println!("skipping: TEST_REDIS_URL is not set");
             return;
         };
-        let publisher = Broadcaster::redis(&url).await.unwrap();
-        let subscriber = Broadcaster::redis(&url).await.unwrap();
+        // A channel of this test's own, as a deployment's namespace is: the
+        // shared test Redis carries other suites' broadcasts too.
+        let channel = format!("broadcasting-test-{}", Uuid::now_v7());
+        let publisher = Broadcaster::redis(&url, &channel).await.unwrap();
+        let subscriber = Broadcaster::redis(&url, &channel).await.unwrap();
         assert!(publisher.enabled());
         assert_eq!(publisher.connection(), "redis");
         let mut subscription = subscriber.subscribe().await.unwrap().unwrap();
@@ -570,8 +585,7 @@ mod tests {
             )
             .await
             .unwrap();
-        // The shared test Redis may carry other suites' broadcasts; read
-        // until this test's own event arrives.
+        // On this test's own channel, the event that arrives is this one.
         loop {
             let event = tokio::time::timeout(std::time::Duration::from_secs(5), subscription.recv())
                 .await

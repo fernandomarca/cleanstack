@@ -12,6 +12,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use infrastructure::Registry;
+use infrastructure::broadcast::Broadcaster;
 use infrastructure::queue::{Queue, with_queue};
 use infrastructure::shared::{Database, Result, with_correlation_id};
 use infrastructure::{inbox, outbox};
@@ -77,16 +78,17 @@ impl Schedule {
 }
 
 /// Runs one scheduled task and says what it did, in the console commands' words.
-/// The queue is ambient while it runs, so delivery dispatches its jobs, and the run
-/// carries a fresh correlation id into the jobs and events it causes.
-pub async fn run_task(db: &Database, queue: &Queue, task: Task) -> Result<String> {
+/// The queue is ambient while it runs, so delivery dispatches its jobs and
+/// publishes its broadcasts through `broadcaster`, and the run carries a fresh
+/// correlation id into the jobs and events it causes.
+pub async fn run_task(db: &Database, queue: &Queue, broadcaster: &Broadcaster, task: Task) -> Result<String> {
     let correlation_id = Uuid::now_v7().to_string();
     with_queue(
         queue.clone(),
         with_correlation_id(correlation_id, async {
             match task {
                 Task::Relay => {
-                    let delivered = outbox::relay(db, 500, &Registry::new(db.clone())).await?;
+                    let delivered = outbox::relay(db, 500, &Registry::new(db.clone(), broadcaster.clone())).await?;
                     Ok(format!("Delivered {delivered} outbox message(s)."))
                 }
                 Task::Prune => {
@@ -107,13 +109,16 @@ pub async fn run_task(db: &Database, queue: &Queue, task: Task) -> Result<String
 /// The `schedule:work` loop: tick every second, run what is due, log what ran and
 /// what failed, and return when `shutdown` resolves. A failed task is logged and
 /// the loop carries on: the next minute's relay is its retry.
-pub async fn work(db: Database, queue: Queue, shutdown: impl Future<Output = ()> + Send) {
+pub async fn work(db: Database, queue: Queue, broadcaster: Broadcaster, shutdown: impl Future<Output = ()> + Send) {
     let mut schedule = Schedule::new();
     tokio::pin!(shutdown);
-    tracing::info!("scheduler started: outbox:relay every minute, outbox:prune daily");
+    tracing::info!(
+        broadcast = broadcaster.connection(),
+        "scheduler started: outbox:relay every minute, outbox:prune daily"
+    );
     loop {
         for task in schedule.due(&ZonedDateTime::now()) {
-            match run_task(&db, &queue, task).await {
+            match run_task(&db, &queue, &broadcaster, task).await {
                 Ok(report) => tracing::info!(task = ?task, "{report}"),
                 Err(error) => tracing::error!(task = ?task, %error, "scheduled task failed"),
             }

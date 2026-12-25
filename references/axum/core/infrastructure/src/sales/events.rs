@@ -1,7 +1,8 @@
 //! Sales' framework events: what delivery turns stored integration events into, for the
-//! audit listeners (queued, in `listeners`) and, in a later phase, the customer's
-//! private broadcast channel. The shapes match the Laravel for Rust reference's, and
-//! they serialize because the listener job carries them through the queue.
+//! audit listeners (queued, in `listeners`) and the customer's private broadcast
+//! channel. The shapes match the Laravel for Rust reference's, and they serialize
+//! because the listener job carries them through the queue and the broadcast carries
+//! them over Redis pub/sub.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
